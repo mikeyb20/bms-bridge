@@ -90,7 +90,14 @@ func Registers(p *config.Point, enc config.Encoding, regs []uint16) (Value, erro
 		return Value{}, fmt.Errorf("decode %s: unknown type %q", p.ID, p.Type)
 	}
 
-	v := Value{Value: tidy(raw*p.Scale + p.Offset)}
+	eng := raw*p.Scale + p.Offset
+	if p.RawMin != nil && p.RawMax != nil && p.Range != nil && p.Range.Min != nil && p.Range.Max != nil {
+		var err error
+		if eng, err = span(p, raw); err != nil {
+			return Value{}, err
+		}
+	}
+	v := Value{Value: tidy(eng)}
 	if len(p.States) > 0 {
 		// Enum points: the state table is keyed by the raw integer.
 		if name, ok := p.States[int(raw)]; ok && raw == math.Trunc(raw) {
@@ -112,4 +119,22 @@ func tidy(x float64) float64 {
 		return x
 	}
 	return r
+}
+
+// RawTolerancePct is how far (as % of the raw span) a raw count may sit
+// outside raw_min..raw_max before the point is bad (D-41, default 2.5 %
+// [ASSUMED]). Per-point raw_tolerance_pct arrives with the D-41 contract.
+const RawTolerancePct = 2.5
+
+// span maps raw linearly from raw_min..raw_max onto range.min..range.max
+// (D-41). A count well outside the span is an open or shorted loop or a
+// dead transmitter, so it is an error (quality bad), not a value.
+func span(p *config.Point, raw float64) (float64, error) {
+	lo, hi := *p.RawMin, *p.RawMax
+	tol := (hi - lo) * RawTolerancePct / 100
+	if raw < lo-tol || raw > hi+tol {
+		return 0, fmt.Errorf("decode %s: raw %v outside raw span %v..%v (+/-%v%%): check loop wiring and transmitter", p.ID, raw, lo, hi, RawTolerancePct)
+	}
+	emin, emax := *p.Range.Min, *p.Range.Max
+	return emin + (raw-lo)*(emax-emin)/(hi-lo), nil
 }

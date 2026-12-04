@@ -467,6 +467,22 @@ func build(file string, rf *rawFile) (*Device, []error) {
 		if p.Range != nil && p.Range.Min != nil && p.Range.Max != nil && *p.Range.Min >= *p.Range.Max {
 			bad(path+"/range", "min must be below max")
 		}
+		// D-41: raw_min/raw_max scale a raw count onto range (4-20 mA
+		// style) and replace scale/offset. The contract schema enforces
+		// this from the D-41 sync; checked here too so an older embedded
+		// schema can't let a half-defined span through.
+		if rp.RawMin != nil || rp.RawMax != nil {
+			switch {
+			case rp.RawMin == nil || rp.RawMax == nil:
+				bad(path, "raw_min and raw_max go together")
+			case *rp.RawMin >= *rp.RawMax:
+				bad(path+"/raw_min", "raw_min must be below raw_max")
+			case p.Range == nil || p.Range.Min == nil || p.Range.Max == nil:
+				bad(path+"/range", "raw_min/raw_max scale onto range, so range needs min and max")
+			case rp.Scale != nil || rp.Offset != 0:
+				bad(path, "raw_min/raw_max replace scale and offset; use one or the other")
+			}
+		}
 		if len(rp.States) > 0 {
 			p.States = map[int]string{}
 			for k, v := range rp.States {

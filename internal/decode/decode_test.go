@@ -129,3 +129,32 @@ func TestValuesCarryNoFloatNoise(t *testing.T) {
 		t.Fatalf("uint32 max = %v", v.Value)
 	}
 }
+
+// D-41: 4-20 mA style span. 4000..20000 counts onto 0..500 Pa.
+func TestRawSpan(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	p := &config.Point{ID: "dp", Type: "uint16", Scale: 1, RawMin: f(4000), RawMax: f(20000), Range: &config.Range{Min: f(0), Max: f(500)}}
+	cases := []struct {
+		raw  uint16
+		want float64
+		bad  bool
+	}{
+		{4000, 0, false}, {12000, 250, false}, {20000, 500, false},
+		{3700, -9.375, false}, // 300 counts under = 1.875 % of span: within 2.5 %
+		{3500, 0, true},       // 3.125 % under: open loop
+		{20401, 0, true},      // just over 2.5 % above: shorted loop / failed transmitter
+		{0, 0, true},
+	}
+	for _, c := range cases {
+		v, err := Registers(p, config.Encoding{}, []uint16{c.raw})
+		if c.bad {
+			if err == nil {
+				t.Errorf("raw %d: want error (bad), got %v", c.raw, v.Value)
+			}
+			continue
+		}
+		if err != nil || v.Value != c.want {
+			t.Errorf("raw %d = %v (%v), want %v", c.raw, v.Value, err, c.want)
+		}
+	}
+}
