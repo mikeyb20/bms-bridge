@@ -1,0 +1,10 @@
+# Architecture Decision Records
+
+One file per real choice: Context, Options, Decision, Consequences, Why, and What we'd improve (template in [design/12](../spec/design/12-learning-docs.md)). Numbers are fixed once assigned.
+
+| ADR | Decision | Status |
+| --- | --- | --- |
+| 0001 | Condition engine: expr-lang/expr or cel-go behind `ConditionEngine` ([Q-05](../spec/open-questions.md)) | Reserved, decided before M-12 |
+| [0002](0002-modbus-client.md) | Own read-only Modbus TCP client, FC 01–04 only | Accepted 2026-12-04 |
+
+Planned from the spec (design/12): compile-time plugins, endpoint sessions, two-layer dedup, the separate evals repo, the pure-Go SQLite driver, read-only by construction. Each is written in the milestone that builds it.

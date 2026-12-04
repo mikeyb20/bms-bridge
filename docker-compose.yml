@@ -1,0 +1,80 @@
+# Demo stack: one command brings up the bridge, cmms-mock and the eval lab's
+# placeholder sims.   docker compose up --build --wait
+#
+# The lab services (sims, faultbox, webhook-tap, faultctl) are owned by
+# mikeyb20/bms-bridge-evals. They are built from that repo at the commit in
+# .evals-version (CI checks the two match). Once Michael tags evals v0.0.1
+# this switches to the published image ghcr.io/mikeyb20/bms-bridge-evals:<tag>.
+#
+# At M-02 every lab service is a placeholder that answers GET /healthz only.
+# Real Modbus sims arrive with evals M-03; the bridge reads config from M-04.
+
+x-lab: &lab
+  image: bms-bridge-evals-lab:ad2b6542d450
+  build:
+    context: https://github.com/mikeyb20/bms-bridge-evals.git#ad2b6542d450882ef261cd2737140566ce9eb38d
+  healthcheck:
+    test: ["CMD", "/evalkit", "healthcheck"]
+    interval: 5s
+    timeout: 3s
+    retries: 6
+  restart: unless-stopped
+
+services:
+  bridge:
+    image: bms-bridge/bridge:local
+    build:
+      context: .
+      target: bridge
+    command: ["run", "--config", "/etc/bms-bridge/sites"]
+    environment:
+      BRIDGE_ID: bridge-01
+      BRIDGE_WEBHOOK_URL: http://cmms-mock:8080
+      BRIDGE_WEBHOOK_SECRET: ${BRIDGE_WEBHOOK_SECRET:-demo-only-change-me}
+      BRIDGE_API_TOKEN: ${BRIDGE_API_TOKEN:-demo-only-change-me}
+    ports: ["127.0.0.1:8080:8080"]
+    healthcheck:
+      test: ["CMD", "/bridge", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+    depends_on:
+      cmms-mock: {condition: service_healthy}
+    restart: unless-stopped
+
+  cmms-mock:
+    image: bms-bridge/cmms-mock:local
+    build:
+      context: .
+      target: cmms-mock
+    environment:
+      CMMS_DB: /data/cmms.db
+      CMMS_WEBHOOK_SECRET: ${BRIDGE_WEBHOOK_SECRET:-demo-only-change-me}
+      CMMS_HEARTBEAT_TIMEOUT: 180s
+    volumes: ["cmms-data:/data"]
+    ports: ["127.0.0.1:8081:8080"]
+    healthcheck:
+      test: ["CMD", "/cmms-mock", "healthcheck"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+
+  ahu-sim:
+    <<: *lab
+    command: ["ahu-sim"]
+  elevator-sim:
+    <<: *lab
+    command: ["elevator-sim"]
+  faultbox:
+    <<: *lab
+    command: ["faultbox"]
+  webhook-tap:
+    <<: *lab
+    command: ["webhook-tap"]
+  faultctl:
+    <<: *lab
+    command: ["faultctl"]
+
+volumes:
+  cmms-data:
