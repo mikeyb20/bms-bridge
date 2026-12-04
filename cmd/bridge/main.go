@@ -10,7 +10,8 @@
 // Secrets and identity (BRIDGE_ID, BRIDGE_WEBHOOK_URL, BRIDGE_WEBHOOK_SECRET,
 // BRIDGE_API_TOKEN) come only from the environment.
 //
-// M-02 scaffold: `run` serves GET /healthz only; `validate` arrives in M-04.
+// M-04: `run` loads and validates the config (exiting non-zero on any error,
+// AC-06) then serves GET /healthz; polling arrives in M-05.
 package main
 
 import (
@@ -24,6 +25,8 @@ import (
 	"os"
 
 	"github.com/mikeyb20/bms-bridge/internal/buildinfo"
+	configpkg "github.com/mikeyb20/bms-bridge/internal/config"
+	_ "github.com/mikeyb20/bms-bridge/internal/driver/modbus" // registers modbus-tcp
 	"github.com/mikeyb20/bms-bridge/internal/health"
 	"github.com/mikeyb20/bms-bridge/internal/httpserver"
 )
@@ -33,6 +36,8 @@ const (
 	defaultSettings = "/etc/bms-bridge/bridge.yaml"
 	defaultListen   = ":8080"
 )
+
+type cfgErrors = configpkg.Errors
 
 // errUsage makes main exit 2 (usage) instead of 1 (runtime failure).
 var errUsage = errors.New("usage")
@@ -96,6 +101,20 @@ func cmdRun(ctx context.Context, args []string, stderr io.Writer) error {
 	log := slog.New(slog.NewJSONHandler(stderr, nil)).With("component", "bridge")
 	log.Info("starting", "version", buildinfo.Version, "config", *config, "settings", *settings)
 
+	cfg, _, err := loadAndPlan(*config)
+	if err != nil {
+		// AC-06: exit non-zero naming file and field. One log line per error
+		// so each is greppable.
+		var errs cfgErrors
+		if errors.As(err, &errs) {
+			for _, e := range errs {
+				log.Error("config invalid", "error", e.Error())
+			}
+		}
+		return fmt.Errorf("config %s: %w", *config, err)
+	}
+	log.Info("config loaded", "files", len(cfg.Files), "devices", len(cfg.Devices), "endpoints", len(cfg.Endpoints), "config_hash", cfg.Hash)
+
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", health.Handler(func() health.Report {
 		return health.Report{Component: "bridge", Status: health.StatusOK, Version: buildinfo.Version}
@@ -103,7 +122,7 @@ func cmdRun(ctx context.Context, args []string, stderr io.Writer) error {
 	return httpserver.Run(ctx, *listen, mux, log)
 }
 
-func cmdValidate(args []string, _, stderr io.Writer) error {
+func cmdValidate(args []string, stdout, stderr io.Writer) error {
 	fs := newFlags("validate", stderr)
 	config := fs.String("config", envOr("BRIDGE_CONFIG", defaultConfig), "directory of device-map YAML files")
 	if err := fs.Parse(args); err != nil {
@@ -115,8 +134,14 @@ func cmdValidate(args []string, _, stderr io.Writer) error {
 	if fs.NArg() == 1 {
 		*config = fs.Arg(0)
 	}
-	// Fails closed: until M-04 nothing is validated, so nothing passes.
-	return fmt.Errorf("validate %s: not implemented yet (M-04)", *config)
+	cfg, plans, err := loadAndPlan(*config)
+	if err != nil {
+		fmt.Fprintf(stdout, "INVALID %s\n%v\n", *config, err)
+		return fmt.Errorf("%s is invalid", *config)
+	}
+	printPlan(stdout, cfg, plans)
+	fmt.Fprintln(stdout, "\nOK")
+	return nil
 }
 
 func cmdHealthcheck(ctx context.Context, args []string, stderr io.Writer) error {

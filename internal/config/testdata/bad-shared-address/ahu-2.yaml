@@ -1,0 +1,12 @@
+schema_version: 2
+device:
+  id: ahu-2
+  site: site-001
+  family: ahu
+  driver: modbus-tcp
+  endpoint: {id: gw-2, address: "gw:502", max_conns: 1, min_request_gap: 20ms, timeout: 1s}
+  unit_id: 2
+  poll: {interval: 5s, max_gap: 8}
+points:
+  - id: sat
+    source: {table: input, address: 100, type: float32}

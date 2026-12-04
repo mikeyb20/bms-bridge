@@ -1,0 +1,18 @@
+schema_version: 2
+device:
+  id: ahu-9
+  site: site-001
+  family: ahu
+  driver: modbus-tcp
+  endpoint: {id: gw, address: "gw:502", max_conns: 1, min_request_gap: 20ms, timeout: 1s}
+  unit_id: 1
+  poll: {interval: 5s, max_gap: 8}
+points:
+  - id: fan_cmd
+    source: {table: coil, address: 0, type: bool}
+alarms:
+  - id: fan_fail
+    kind: mismatch
+    points: {cmd: fan_cmd, status: fan_sts}
+    expect: equal
+    priority: high
