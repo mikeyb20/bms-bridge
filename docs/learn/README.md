@@ -6,7 +6,7 @@ Each page follows the same template (design/12): What it is · Where it sits · 
 | --- | --- | --- |
 | [containers-and-ci.md](containers-and-ci.md) | Images, compose, healthchecks, the eval gate | M-02 |
 | 00-tour.md | Whole system, one fault end to end | Planned (M-22) |
-| modbus.md | Registers, function codes, word order, gateways, polling | Planned (M-04) |
+| [modbus.md](modbus.md) | Registers, function codes, gateways, the read planner, `bridge validate` | M-04 |
 | point-mapping.md | Raw register to named point | Planned (M-05) |
 | alarms.md | Debounce, suppression, chattering, one cause = one WO | Planned (M-07) |
 | webhooks-idempotency.md | Retries, ordering, idempotency keys | Planned (M-08) |

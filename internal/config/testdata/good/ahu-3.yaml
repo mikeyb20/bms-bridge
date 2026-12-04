@@ -1,0 +1,28 @@
+schema_version: 2
+device:
+  id: ahu-3
+  site: site-001
+  family: ahu
+  driver: modbus-tcp
+  endpoint: {id: gw-b, address: "gw-b:502", max_conns: 1, min_request_gap: 20ms, timeout: 1s}
+  unit_id: 3
+  poll: {interval: 5s, max_gap: 8}
+points:
+  - id: mode
+    source: {table: holding, address: 0, type: uint16}
+    states: {0: off, 1: on}
+  - id: sat
+    source: {table: input, address: 100, type: float32}
+  - group: counters
+    poll: 60s
+    points:
+      - id: run_hours
+        source: {table: input, address: 200, type: uint32}
+alarms:
+  - id: sat_high
+    kind: threshold
+    point: sat
+    op: ">"
+    value: 40
+    priority: low
+    suppressed_by: [comm_loss]

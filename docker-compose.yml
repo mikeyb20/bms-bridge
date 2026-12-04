@@ -7,7 +7,8 @@
 # this switches to the published image ghcr.io/mikeyb20/bms-bridge-evals:<tag>.
 #
 # At M-02 every lab service is a placeholder that answers GET /healthz only.
-# Real Modbus sims arrive with evals M-03; the bridge reads config from M-04.
+# Real Modbus sims arrive with evals M-03. From M-04 the bridge loads and
+# validates configs/demo at start-up and exits if any file is invalid.
 
 x-lab: &lab
   image: bms-bridge-evals-lab:ad2b6542d450
@@ -27,6 +28,7 @@ services:
       context: .
       target: bridge
     command: ["run", "--config", "/etc/bms-bridge/sites"]
+    volumes: ["./configs/demo:/etc/bms-bridge/sites:ro"]
     environment:
       BRIDGE_ID: bridge-01
       BRIDGE_WEBHOOK_URL: http://cmms-mock:8080
