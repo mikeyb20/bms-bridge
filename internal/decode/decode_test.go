@@ -133,7 +133,7 @@ func TestValuesCarryNoFloatNoise(t *testing.T) {
 // D-41: 4-20 mA style span. 4000..20000 counts onto 0..500 Pa.
 func TestRawSpan(t *testing.T) {
 	f := func(v float64) *float64 { return &v }
-	p := &config.Point{ID: "dp", Type: "uint16", Scale: 1, RawMin: f(4000), RawMax: f(20000), Range: &config.Range{Min: f(0), Max: f(500)}}
+	p := &config.Point{ID: "dp", Type: "uint16", Scale: 1, RawMin: f(4000), RawMax: f(20000), RawTolPct: config.DefaultRawTolerancePct, Range: &config.Range{Min: f(0), Max: f(500)}}
 	cases := []struct {
 		raw  uint16
 		want float64
@@ -156,5 +156,10 @@ func TestRawSpan(t *testing.T) {
 		if err != nil || v.Value != c.want {
 			t.Errorf("raw %d = %v (%v), want %v", c.raw, v.Value, err, c.want)
 		}
+	}
+	// A wider tolerance lets the 3.125 %-under count through.
+	p.RawTolPct = 5
+	if v, err := Registers(p, config.Encoding{}, []uint16{3500}); err != nil || v.Value != -15.625 {
+		t.Fatalf("raw 3500 with 5 %% tolerance = %v (%v)", v.Value, err)
 	}
 }

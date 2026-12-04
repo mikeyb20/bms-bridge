@@ -89,9 +89,9 @@ func TestLoadBadNamesFileAndField(t *testing.T) {
 		"bad-rule-point":     {"ahu-9.yaml", "/alarms/0/points/status", `unknown point "fan_sts"`},
 		"bad-shared-address": {"ahu-2.yaml", "/device/endpoint/id", "must share one endpoint id"},
 		"bad-schema":         {"ahu-9.yaml", "/points/0/source/table", ""},
-		"bad-reserved":       {"ahu-9.yaml", "/alarms/0/id", "built-in alarm type"},
+		"bad-reserved":       {"ahu-9.yaml", "/alarms/0/id", "is reserved"},
 		"bad-tablemix":       {"ahu-9.yaml", "/points/0/source/type", "must be bool"},
-		"bad-rawspan":        {"ahu-9.yaml", "/points/0", "replace scale and offset"},
+		"bad-rawspan":        {"ahu-9.yaml", "/points/0", "must not also set scale or offset"},
 	}
 	for dir, want := range cases {
 		t.Run(dir, func(t *testing.T) {
