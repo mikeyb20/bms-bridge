@@ -65,7 +65,7 @@ func TestValidate(t *testing.T) {
 	if code := run(context.Background(), []string{"validate", "../../configs/demo"}, &out, &out); code != 0 {
 		t.Fatalf("positional: exit %d", code)
 	}
-	for _, bad := range []string{"bad-address", "bad-rule-point", "bad-shared-address", "bad-schema", "bad-reserved", "bad-tablemix"} {
+	for _, bad := range []string{"bad-address", "bad-rule-point", "bad-shared-address", "bad-schema", "bad-reserved", "bad-tablemix", "bad-rawspan"} {
 		out.Reset()
 		dir := filepath.Join("../../internal/config/testdata", bad)
 		if code := run(context.Background(), []string{"validate", "--config", dir}, &out, &out); code != 1 {

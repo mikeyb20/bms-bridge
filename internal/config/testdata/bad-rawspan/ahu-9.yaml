@@ -1,0 +1,17 @@
+# D-41: raw_min/raw_max replace scale/offset; this file combines them.
+schema_version: 2
+device:
+  id: ahu-9
+  site: site-009
+  family: ahu
+  driver: modbus-tcp
+  endpoint: {id: gw-9, address: "gw-9:502"}
+  unit_id: 1
+  poll: {interval: 5s}
+points:
+  - id: filter_dp
+    source: {table: input, address: 110, type: uint16}
+    raw_min: 4000
+    raw_max: 20000
+    range: {min: 0, max: 500}
+    scale: 0.1

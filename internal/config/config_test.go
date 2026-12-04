@@ -91,6 +91,7 @@ func TestLoadBadNamesFileAndField(t *testing.T) {
 		"bad-schema":         {"ahu-9.yaml", "/points/0/source/table", ""},
 		"bad-reserved":       {"ahu-9.yaml", "/alarms/0/id", "built-in alarm type"},
 		"bad-tablemix":       {"ahu-9.yaml", "/points/0/source/type", "must be bool"},
+		"bad-rawspan":        {"ahu-9.yaml", "/points/0", "replace scale and offset"},
 	}
 	for dir, want := range cases {
 		t.Run(dir, func(t *testing.T) {
