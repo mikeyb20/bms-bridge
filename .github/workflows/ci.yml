@@ -1,0 +1,56 @@
+# Bridge CI: Go checks, the evals pin check, and a clean `docker compose up`
+# that must report every service healthy (M-02 done-when, NF-10).
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then echo "gofmt needed:"; echo "$out"; exit 1; fi
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+      - name: Static build, no cgo (NF-06)
+        run: CGO_ENABLED=0 go build -o /tmp/bin/ ./cmd/...
+
+  evals-pin:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: scripts/check-evals-pin.sh
+
+  compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: docker compose up (all services must be healthy)
+        run: docker compose up --build --wait --wait-timeout 180
+      - name: Probe both /healthz endpoints from the host
+        run: |
+          curl -fsS http://127.0.0.1:8080/healthz
+          curl -fsS http://127.0.0.1:8081/healthz
+      - name: Logs on failure
+        if: failure()
+        run: docker compose ps -a; docker compose logs --no-color
+      - name: Down
+        if: always()
+        run: docker compose down -v
