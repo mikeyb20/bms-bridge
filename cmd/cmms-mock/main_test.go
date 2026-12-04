@@ -12,6 +12,8 @@ import (
 // Starts the binary's run command in-process, then checks that its own
 // healthcheck subcommand passes while it runs and fails after it stops.
 func TestRunAndHealthcheck(t *testing.T) {
+	t.Setenv("CMMS_WEBHOOK_SECRET", "test")
+	t.Setenv("CMMS_DB", t.TempDir()+"/cmms.db")
 	addr := testutil.FreeAddr(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan int, 1)
@@ -39,5 +41,14 @@ func TestUnknownCommandIsUsageError(t *testing.T) {
 	var out bytes.Buffer
 	if code := run(context.Background(), []string{"bogus"}, &out, &out); code != 2 {
 		t.Fatalf("exit %d, want 2", code)
+	}
+}
+
+func TestRunRefusesWithoutSecret(t *testing.T) {
+	t.Setenv("CMMS_WEBHOOK_SECRET", "")
+	t.Setenv("CMMS_DB", t.TempDir()+"/cmms.db")
+	var out bytes.Buffer
+	if code := run(context.Background(), []string{"run", "--listen", testutil.FreeAddr(t)}, &out, &out); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
 	}
 }

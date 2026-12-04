@@ -9,7 +9,8 @@
 // Settings come from the environment: CMMS_LISTEN, CMMS_DB,
 // CMMS_WEBHOOK_SECRET, CMMS_HEARTBEAT_TIMEOUT.
 //
-// M-02 scaffold: `run` serves GET /healthz only; the API arrives in M-06.
+// M-06: work orders, both dedup layers, the event-only log and stats.
+// Heartbeats arrive in M-15, recurrence and PM context in M-18.
 package main
 
 import (
@@ -22,12 +23,18 @@ import (
 	"net/http"
 	"os"
 
+	"github.com/mikeyb20/bms-bridge/cmms/api"
+	"github.com/mikeyb20/bms-bridge/cmms/store"
 	"github.com/mikeyb20/bms-bridge/internal/buildinfo"
+	"github.com/mikeyb20/bms-bridge/internal/clock"
 	"github.com/mikeyb20/bms-bridge/internal/health"
 	"github.com/mikeyb20/bms-bridge/internal/httpserver"
 )
 
-const defaultListen = ":8080"
+const (
+	defaultListen = ":8080"
+	defaultDB     = "/data/cmms.db"
+)
 
 var errUsage = errors.New("usage")
 
@@ -79,9 +86,26 @@ func cmdRun(ctx context.Context, args []string, stderr io.Writer) error {
 		return errUsage
 	}
 	log := slog.New(slog.NewJSONHandler(stderr, nil)).With("component", "cmms-mock")
-	log.Info("starting", "version", buildinfo.Version)
+	secret := os.Getenv("CMMS_WEBHOOK_SECRET")
+	if secret == "" {
+		// Fail closed: without a secret every webhook would be unverifiable.
+		return errors.New("CMMS_WEBHOOK_SECRET is not set")
+	}
+	dbPath := os.Getenv("CMMS_DB")
+	if dbPath == "" {
+		dbPath = defaultDB
+	}
+	log.Info("starting", "version", buildinfo.Version, "db", dbPath)
+
+	clk := clock.System{}
+	st, err := store.OpenSQLite(dbPath, clk)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", dbPath, err)
+	}
+	defer st.Close()
 
 	mux := http.NewServeMux()
+	(&api.Server{Store: st, Secret: []byte(secret), Clock: clk, Log: log}).Routes(mux)
 	mux.Handle("GET /healthz", health.Handler(func() health.Report {
 		return health.Report{Component: "cmms-mock", Status: health.StatusOK, Version: buildinfo.Version}
 	}))

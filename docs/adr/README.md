@@ -7,5 +7,6 @@ One file per real choice: Context, Options, Decision, Consequences, Why, and Wha
 | 0001 | Condition engine: expr-lang/expr or cel-go behind `ConditionEngine` ([Q-05](../spec/open-questions.md)) | Reserved, decided before M-12 |
 | [0002](0002-modbus-client.md) | Own read-only Modbus TCP client, FC 01–04 only | Accepted 2026-12-04 |
 | [0003](0003-config-parsing-libraries.md) | go.yaml.in/yaml/v3 + santhosh-tekuri/jsonschema/v6 for device maps | Accepted 2026-12-04 |
+| [0004](0004-sqlite-and-go-version.md) | modernc.org/sqlite for cmms-mock; module moves to Go 1.26 | Accepted 2026-12-04 |
 
 Planned from the spec (design/12): compile-time plugins, endpoint sessions, two-layer dedup, the separate evals repo, the pure-Go SQLite driver, read-only by construction. Each is written in the milestone that builds it.

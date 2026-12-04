@@ -3,7 +3,7 @@
 #   docker build --target cmms-mock -t bms-bridge/cmms-mock .
 # Static Go binaries (no cgo, NF-06) on distroless: no shell, no package
 # manager, runs as nonroot. Healthchecks use the binary's own subcommand.
-FROM golang:1.24-alpine AS build
+FROM golang:1.27-alpine AS build
 ARG VERSION=dev
 WORKDIR /src
 COPY go.mod go.sum ./

@@ -10,7 +10,7 @@ Each page follows the same template (design/12): What it is · Where it sits · 
 | point-mapping.md | Raw register to named point | Planned (M-05) |
 | alarms.md | Debounce, suppression, chattering, one cause = one WO | Planned (M-07) |
 | webhooks-idempotency.md | Retries, ordering, idempotency keys | Planned (M-08) |
-| sqlite-dedup.md | Partial unique index, transactions, WAL | Planned (M-06) |
+| [sqlite-dedup.md](sqlite-dedup.md) | cmms-mock: signatures, receipts, partial unique index, ordering | M-06 |
 | faults-and-evals.md | Fault layers, black-box testing, separate repo | Planned (M-22) |
 | elevator-io.md | Elevator subsystems and what each signal tells a mechanic | Planned (M-11) |
 | ahu-basics.md | AHU sequence and standard failures | Planned (M-11) |
