@@ -20,10 +20,9 @@ import (
 	"github.com/mikeyb20/bms-bridge/internal/contract"
 )
 
-// MaxSkew is how far X-Timestamp may be from the CMMS clock (R14). Older
-// requests are replays; the contract names only "older than 5 min", and we
-// apply the same bound to timestamps in the future so a captured request
-// can't be held and replayed later.
+// MaxSkew is how far X-Timestamp may be from the CMMS clock, past or
+// future (R14, D-39): older requests are replays, and a future bound stops a
+// captured request being held and replayed later.
 const MaxSkew = 5 * time.Minute
 
 const maxBody = 1 << 20
@@ -70,25 +69,46 @@ func (s *Server) reject(ctx context.Context, w http.ResponseWriter, code int, ms
 	writeJSON(w, code, map[string]any{"error": msg})
 }
 
-// verify checks timestamp then signature. Both failures are 401 (AC-20).
-func (s *Server) verify(r *http.Request, body []byte) (string, bool) {
+// Auth failure reasons in the 401 body (D-39, cmms-api AuthError).
+const (
+	ReasonBadSignature = "bad_signature"
+	ReasonOutOfWindow  = "timestamp_out_of_window"
+)
+
+// verify checks the signature first, then the time window (D-39): only a
+// request that is provably from the bridge can tell us its clock is off.
+// Both failures are 401 (AC-20). A missing or unparseable timestamp can't
+// be signed meaningfully, so it counts as a bad signature.
+func (s *Server) verify(r *http.Request, body []byte) (reason string, ok bool) {
 	tsHeader := r.Header.Get("X-Timestamp")
-	t, err := time.Parse(time.RFC3339Nano, tsHeader)
-	if err != nil {
-		return "missing or malformed X-Timestamp", false
-	}
-	if d := s.Clock.Now().Sub(t); d > MaxSkew || d < -MaxSkew {
-		return "X-Timestamp outside the 5 min window", false
-	}
 	got, err := hex.DecodeString(r.Header.Get("X-Signature"))
-	if err != nil || len(got) == 0 {
-		return "missing or malformed X-Signature", false
+	if err != nil || len(got) == 0 || tsHeader == "" {
+		return ReasonBadSignature, false
 	}
 	want, _ := hex.DecodeString(Sign(s.Secret, tsHeader, body))
 	if !hmac.Equal(got, want) {
-		return "bad signature", false
+		return ReasonBadSignature, false
+	}
+	t, err := time.Parse(time.RFC3339Nano, tsHeader)
+	if err != nil {
+		return ReasonBadSignature, false
+	}
+	if d := s.Clock.Now().Sub(t); d > MaxSkew || d < -MaxSkew {
+		// M-17 (D-39): also open the clock_skew WO for the bridge's sites.
+		return ReasonOutOfWindow, false
 	}
 	return "", true
+}
+
+func (s *Server) unauthorized(ctx context.Context, w http.ResponseWriter, r *http.Request, reason string) {
+	if err := s.Store.CountRejected(ctx); err != nil {
+		s.Log.Error("count rejected", "error", err)
+	}
+	s.Log.Warn("webhook rejected", "status", 401, "reason", reason, "remote", r.RemoteAddr)
+	writeJSON(w, http.StatusUnauthorized, map[string]any{
+		"reason":      reason,
+		"server_time": s.Clock.Now().Format(time.RFC3339Nano),
+	})
 }
 
 // webhook mirrors contracts/webhook-event.schema.json. The schema has
@@ -127,8 +147,8 @@ func (s *Server) alarmEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	// Authenticate before parsing anything (AC-20): an unsigned request
 	// never reaches the schema validator or the database.
-	if msg, ok := s.verify(r, body); !ok {
-		s.reject(ctx, w, http.StatusUnauthorized, msg, "remote", r.RemoteAddr)
+	if reason, ok := s.verify(r, body); !ok {
+		s.unauthorized(ctx, w, r, reason)
 		return
 	}
 	vs, err := contract.WebhookEvent.ValidateJSON(body)

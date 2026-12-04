@@ -131,9 +131,14 @@ func TestAC20SignatureAndTimestamp(t *testing.T) {
 		"6 min old":           f.post(t, body(t, nil), secret, t0.Add(-6*time.Minute)),
 		"6 min in the future": f.post(t, body(t, nil), secret, t0.Add(6*time.Minute)),
 	}
+	wantReason := map[string]string{
+		"wrong secret":        "bad_signature",
+		"6 min old":           "timestamp_out_of_window",
+		"6 min in the future": "timestamp_out_of_window",
+	}
 	for name, r := range cases {
-		if r.code != http.StatusUnauthorized {
-			t.Errorf("%s: %d, want 401", name, r.code)
+		if r.code != http.StatusUnauthorized || r.body["reason"] != wantReason[name] || r.body["server_time"] != t0.Format(time.RFC3339Nano) {
+			t.Errorf("%s: %d %v, want 401 reason %s with server_time", name, r.code, r.body, wantReason[name])
 		}
 	}
 	// A tampered body with the original signature.

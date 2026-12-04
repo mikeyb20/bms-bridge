@@ -20,7 +20,7 @@ flowchart LR
 
 **Every webhook, in order, inside one transaction:**
 
-1. **Authenticate.** `X-Signature` must be hex HMAC-SHA256 of `X-Timestamp + "." + body` with the shared secret, and the timestamp must be within 5 minutes of the CMMS clock. Otherwise 401, and nothing is parsed or stored (AC-20).
+1. **Authenticate.** `X-Signature` must be hex HMAC-SHA256 of `X-Timestamp + "." + body` with the shared secret; only then is the timestamp checked, which must be within 5 minutes of the CMMS clock either way. Otherwise 401 with a `reason`, and nothing is parsed or stored (AC-20, D-39).
 2. **Validate** the body against `contracts/webhook-event.schema.json` (400 if not).
 3. **Layer 1, idempotency key.** If the key is already in `webhook_receipts`, return the stored answer as `replay`. This stops the *same delivery* arriving twice: a network retry, a proxy replay.
 4. **Event-only?** `work_order: false` (fire service, emergency power) goes to the `events` table and never opens a work order (AC-24).
@@ -40,7 +40,8 @@ flowchart LR
 | 200 `noted` | `cleared` added to the active work order (or nothing to note) |
 | 200 `event_logged` | Event-only |
 | 400 | Not JSON, fails the schema, or header and body keys differ |
-| 401 | Bad signature, or timestamp outside ±5 min |
+| 401 `{"reason":"bad_signature"}` | Signature wrong or missing: nothing stored |
+| 401 `{"reason":"timestamp_out_of_window","server_time":...}` | Signature valid but the bridge clock is more than 5 min off (D-39). From M-17 this also opens a `clock_skew` work order |
 
 ## Why we chose it
 
