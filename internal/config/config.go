@@ -77,6 +77,7 @@ func (d *Device) Key() string { return d.Site + "/" + d.ID }
 // Endpoint is one gateway or controller address shared by its devices.
 type Endpoint struct {
 	Site    string
+	Driver  string // every device on one endpoint speaks the same protocol
 	Config  driver.EndpointConfig
 	Devices []*Device
 	file    string // first file that declared it, for error messages
@@ -382,7 +383,7 @@ func build(file string, rf *rawFile) (*Device, []error) {
 		bad("/device/driver", "driver %q is not built into this bridge (available: %s)", d.Driver, strings.Join(driver.Names(), ", "))
 	}
 
-	ep := &Endpoint{Site: d.Site, file: file, Config: driver.EndpointConfig{
+	ep := &Endpoint{Site: d.Site, Driver: d.Driver, file: file, Config: driver.EndpointConfig{
 		ID:            rd.Endpoint.ID,
 		Address:       rd.Endpoint.Address,
 		MaxConns:      rd.Endpoint.MaxConns,
@@ -581,7 +582,11 @@ func linkEndpoints(cfg *Config) []error {
 			continue
 		}
 		if shared, ok := byKey[key]; ok {
-			if diff := endpointDiff(shared.Config, ep.Config); diff != "" {
+			diff := endpointDiff(shared.Config, ep.Config)
+			if shared.Driver != ep.Driver {
+				diff = strings.TrimPrefix(diff+"; driver "+shared.Driver+" vs "+ep.Driver, "; ")
+			}
+			if diff != "" {
 				errs = append(errs, &FieldError{File: d.File, Path: "/device/endpoint", Msg: fmt.Sprintf(
 					"endpoint %q differs from its definition in %s: %s", ep.Config.ID, shared.file, diff)})
 				continue

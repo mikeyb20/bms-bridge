@@ -4,7 +4,7 @@ A Go service that reads generic building equipment (an elevator controller and a
 
 A separate repo, [bms-bridge-evals](https://github.com/mikeyb20/bms-bridge-evals), owns the simulators, the fault-injection lab and the black-box evals. Every pull request here must pass those evals before it can merge.
 
-> **Status: M-04.** The bridge loads and validates its device maps (`bridge validate configs/demo`) and has a read-only Modbus TCP client and read planner. cmms-mock accepts signed webhooks and keeps de-duplicated work orders in SQLite. Polling and alarms arrive in M-05 to M-10.
+> **Status: M-05.** The bridge validates its device maps, polls every device over a read-only Modbus TCP client, decodes registers into named points and serves them at `/status` and `/metrics`. cmms-mock accepts signed webhooks and keeps de-duplicated work orders in SQLite. Alarms and webhooks arrive in M-07 and M-08.
 
 ## Run it
 
@@ -14,6 +14,9 @@ Needs Docker with Compose v2.
 docker compose up --build --wait
 curl -s localhost:8080/healthz   # bridge
 curl -s localhost:8081/healthz   # cmms-mock
+# Live points (the token is the compose demo default; loopback inside the container needs none):
+curl -s -H "Authorization: Bearer demo-only-change-me" localhost:8080/status/devices/site-001%2Fahu-1
+curl -s -H "Authorization: Bearer demo-only-change-me" localhost:8080/metrics
 docker compose down -v
 
 # Check the device maps and print the read plan (no network):

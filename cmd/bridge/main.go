@@ -10,8 +10,9 @@
 // Secrets and identity (BRIDGE_ID, BRIDGE_WEBHOOK_URL, BRIDGE_WEBHOOK_SECRET,
 // BRIDGE_API_TOKEN) come only from the environment.
 //
-// M-04: `run` loads and validates the config (exiting non-zero on any error,
-// AC-06) then serves GET /healthz; polling arrives in M-05.
+// `run` loads and validates the config (exiting non-zero on any error,
+// AC-06), polls every device, and serves /healthz, /status,
+// /status/devices/{site/device} and /metrics (M-05).
 package main
 
 import (
@@ -23,12 +24,18 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/mikeyb20/bms-bridge/internal/buildinfo"
+	"github.com/mikeyb20/bms-bridge/internal/clock"
 	configpkg "github.com/mikeyb20/bms-bridge/internal/config"
 	_ "github.com/mikeyb20/bms-bridge/internal/driver/modbus" // registers modbus-tcp
 	"github.com/mikeyb20/bms-bridge/internal/health"
 	"github.com/mikeyb20/bms-bridge/internal/httpserver"
+	"github.com/mikeyb20/bms-bridge/internal/pointstore"
+	"github.com/mikeyb20/bms-bridge/internal/poller"
+	"github.com/mikeyb20/bms-bridge/internal/statusapi"
 )
 
 const (
@@ -101,7 +108,7 @@ func cmdRun(ctx context.Context, args []string, stderr io.Writer) error {
 	log := slog.New(slog.NewJSONHandler(stderr, nil)).With("component", "bridge")
 	log.Info("starting", "version", buildinfo.Version, "config", *config, "settings", *settings)
 
-	cfg, _, err := loadAndPlan(*config)
+	cfg, plans, err := loadAndPlan(*config)
 	if err != nil {
 		// AC-06: exit non-zero naming file and field. One log line per error
 		// so each is greppable.
@@ -115,11 +122,54 @@ func cmdRun(ctx context.Context, args []string, stderr io.Writer) error {
 	}
 	log.Info("config loaded", "files", len(cfg.Files), "devices", len(cfg.Devices), "endpoints", len(cfg.Endpoints), "config_hash", cfg.Hash)
 
+	ctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	store := pointstore.New()
+	p := &poller.Poller{Config: cfg, Plans: plans, Store: store, Clock: clock.System{}, Log: log}
+	p.Register()
+
+	bootID := statusapi.NewBootID()
+	bridgeID := envOr("BRIDGE_ID", "bridge")
+	log.Info("identity", "bridge_id", bridgeID, "boot_id", bootID)
+	api := &statusapi.Server{
+		BridgeID: bridgeID, BootID: bootID, ConfigHash: cfg.Hash,
+		Store: store, Token: os.Getenv("BRIDGE_API_TOKEN"),
+	}
+	if api.Token == "" {
+		log.Warn("BRIDGE_API_TOKEN not set: /status and /metrics answer loopback callers only")
+	}
+
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", health.Handler(func() health.Report {
 		return health.Report{Component: "bridge", Status: health.StatusOK, Version: buildinfo.Version}
 	}))
-	return httpserver.Run(ctx, *listen, mux, log)
+	api.Routes(mux)
+
+	pollErr := make(chan error, 1)
+	go func() { pollErr <- p.Run(ctx) }()
+
+	srvErr := make(chan error, 1)
+	go func() { srvErr <- httpserver.Run(ctx, *listen, mux, log) }()
+
+	select {
+	case err = <-pollErr:
+		// The poller only returns early if it could not start (e.g. an
+		// endpoint's driver is missing). Stop the server and report it.
+		stop()
+		<-srvErr
+		if err == nil {
+			err = ctx.Err()
+		}
+		if errors.Is(err, context.Canceled) {
+			return nil
+		}
+		return err
+	case err = <-srvErr:
+		stop()
+		<-pollErr
+		return err
+	}
 }
 
 func cmdValidate(args []string, stdout, stderr io.Writer) error {

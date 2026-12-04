@@ -55,6 +55,8 @@ The answer echoes the transaction id, unit and function, then a byte count and t
 
 **The read planner** groups a device's points by table, sorts them, and merges neighbours into one request while the request stays within the driver's limits (125 registers, 2000 bits) and the run of unmapped addresses between two points is at most `max_gap`. Fewer requests means a faster poll; but some devices answer exception 02 if a request covers addresses they don't implement, so `max_gap` defaults to 0.
 
+**After the read.** The poller sends each device's planned requests through its endpoint session on a timer, and the decoder turns the answers into named points: see [point-mapping.md](point-mapping.md).
+
 **`bridge validate`** runs the same loader and planner as start-up and prints the plan, without opening a socket. If validate passes, the bridge will start with exactly that plan.
 
 ## Why we chose it

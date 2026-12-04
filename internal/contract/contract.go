@@ -13,9 +13,10 @@ import (
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"go.yaml.in/yaml/v3"
 )
 
-//go:embed schemas/*.schema.json
+//go:embed schemas/*.schema.json schemas/*.openapi.yaml
 var files embed.FS
 
 // The schemas the binaries use.
@@ -24,9 +25,22 @@ var (
 	WebhookEvent = &Schema{file: "webhook-event.schema.json"}
 )
 
+// StatusAPI returns the schema of one response body in
+// bridge-status.openapi.yaml, e.g. StatusAPI("/status", "get", "200").
+// OpenAPI 3.1 schemas are JSON Schema 2020-12, so the same validator
+// checks them; $refs into components resolve within the document.
+func StatusAPI(path, method, code string) *Schema {
+	esc := strings.NewReplacer("~", "~0", "/", "~1")
+	return &Schema{
+		file: "bridge-status.openapi.yaml",
+		ptr:  "/paths/" + esc.Replace(path) + "/" + method + "/responses/" + code + "/content/application~1json/schema",
+	}
+}
+
 // Schema compiles lazily on first use.
 type Schema struct {
 	file string
+	ptr  string // JSON pointer to a schema inside the file ("" = root)
 	once sync.Once
 	sch  *jsonschema.Schema
 	err  error
@@ -45,6 +59,12 @@ func (s *Schema) compile() (*jsonschema.Schema, error) {
 			s.err = err
 			return
 		}
+		if strings.HasSuffix(s.file, ".yaml") {
+			if raw, err = yamlToJSON(raw); err != nil {
+				s.err = fmt.Errorf("embedded %s: %w", s.file, err)
+				return
+			}
+		}
 		doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
 		if err != nil {
 			s.err = fmt.Errorf("embedded %s: %w", s.file, err)
@@ -56,9 +76,24 @@ func (s *Schema) compile() (*jsonschema.Schema, error) {
 			s.err = err
 			return
 		}
-		s.sch, s.err = c.Compile(url)
+		target := url
+		if s.ptr != "" {
+			// Status API checks run in tests only; there "format" (uuid,
+			// date-time) is asserted too, so a sloppy timestamp fails.
+			c.AssertFormat()
+			target += "#" + s.ptr
+		}
+		s.sch, s.err = c.Compile(target)
 	})
 	return s.sch, s.err
+}
+
+func yamlToJSON(raw []byte) ([]byte, error) {
+	var v any
+	if err := yaml.Unmarshal(raw, &v); err != nil {
+		return nil, err
+	}
+	return json.Marshal(v)
 }
 
 // ValidateValue checks a decoded Go value (maps, slices, scalars). It is
