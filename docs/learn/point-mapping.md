@@ -48,7 +48,7 @@ Keeping the last known value matters on site: a tech wants to see "it was 12.9 �
 | `word_order` | Which register of a 32-bit pair is the high half | Elevator CDAB: `little` |
 | `byte_order` | Swap the two bytes inside every register (16- and 32-bit) | BADC devices: `little` |
 | `scale`, `offset` | `value = raw × scale + offset` | `filter_dp`: int16 × 0.1 = Pa |
-| `raw_min`, `raw_max` + `range` | Map a raw count span linearly onto `range` instead of scale/offset (D-41). A count more than 2.5 % of the span outside it is `bad` | 4–20 mA transmitter: 4000–20000 counts → 0–500 Pa |
+| `raw_min`, `raw_max` + `range` | Map a raw count span linearly onto `range` instead of scale/offset (D-41). A count more than `raw_tolerance_pct` (default 2.5 %) of the span outside it is `bad` | 4–20 mA transmitter: 4000–20000 counts → 0–500 Pa |
 | `invert` | Flip a bit | `freeze_stat` is a normally-closed contact: open = tripped |
 | `bit` | Take one bit of a 16-bit register | Status words packing 16 flags |
 | `states` | Name the raw integer; unknown values show `unknown(N)` | `mode`: `4 → fire_phase_1` |
@@ -78,10 +78,9 @@ Labels are `site` and `device` only because Prometheus stores one time series pe
 
 ## Limits
 
-- A raw count outside the `raw_min`…`raw_max` span is `bad`, not `decode_suspect` (D-41): on site that means an open or shorted 4–20 mA loop or a dead transmitter, so the tech goes to the wiring, not the map. `decode_suspect` (engineering-unit range and monotonic checks: wrong word order, wrong scale) arrives in M-13. The 2.5 % tolerance is fixed until per-point `raw_tolerance_pct` lands in the contract.
+- A raw count outside the `raw_min`…`raw_max` span is `bad`, not `decode_suspect` (D-41): on site that means an open or shorted 4–20 mA loop or a dead transmitter, so the tech goes to the wiring, not the map. `decode_suspect` (engineering-unit range and monotonic checks: wrong word order, wrong scale) arrives in M-13. The tolerance is per point (`raw_tolerance_pct`, default 2.5 % [ASSUMED]).
 - `active_alarms` is always 0 and `alarms` is empty until the alarm engine (M-07).
 - A single poll group read is all-or-nothing per request; if a 40-register request gets exception 02, all 40 points go `bad`. Narrow `max_gap` to isolate the bad address.
-- The demo bridge in compose shows the AHU only once the evals pin moves to a lab with real sims (evals M-03); with the M-01 placeholders every link reads `down`.
 
 ## How we'd improve it
 

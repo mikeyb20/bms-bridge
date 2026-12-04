@@ -69,8 +69,8 @@ jobs:
     permissions:
       contents: read
       packages: read
-    uses: mikeyb20/bms-bridge-evals/.github/workflows/run-evals.yml@ad2b6542d450882ef261cd2737140566ce9eb38d
+    uses: mikeyb20/bms-bridge-evals/.github/workflows/run-evals.yml@95f9d5871190b5522970615615262a3c2bdb9a6e
     with:
-      evals_ref: ad2b6542d450882ef261cd2737140566ce9eb38d
+      evals_ref: 95f9d5871190b5522970615615262a3c2bdb9a6e
       bridge_image: ${{ needs.images.outputs.bridge }}
       cmms_image: ${{ needs.images.outputs.cmms }}
