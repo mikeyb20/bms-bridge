@@ -121,19 +121,16 @@ func tidy(x float64) float64 {
 	return r
 }
 
-// RawTolerancePct is how far (as % of the raw span) a raw count may sit
-// outside raw_min..raw_max before the point is bad (D-41, default 2.5 %
-// [ASSUMED]). Per-point raw_tolerance_pct arrives with the D-41 contract.
-const RawTolerancePct = 2.5
-
 // span maps raw linearly from raw_min..raw_max onto range.min..range.max
 // (D-41). A count well outside the span is an open or shorted loop or a
 // dead transmitter, so it is an error (quality bad), not a value.
 func span(p *config.Point, raw float64) (float64, error) {
 	lo, hi := *p.RawMin, *p.RawMax
-	tol := (hi - lo) * RawTolerancePct / 100
+	// raw_tolerance_pct: how far past the span (as % of it) a count may
+	// sit before the point is bad (D-41, default 2.5 %).
+	tol := (hi - lo) * p.RawTolPct / 100
 	if raw < lo-tol || raw > hi+tol {
-		return 0, fmt.Errorf("decode %s: raw %v outside raw span %v..%v (+/-%v%%): check loop wiring and transmitter", p.ID, raw, lo, hi, RawTolerancePct)
+		return 0, fmt.Errorf("decode %s: raw %v outside raw span %v..%v (+/-%v%%): check loop wiring and transmitter", p.ID, raw, lo, hi, p.RawTolPct)
 	}
 	emin, emax := *p.Range.Min, *p.Range.Max
 	return emin + (raw-lo)*(emax-emin)/(hi-lo), nil

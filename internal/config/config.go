@@ -97,24 +97,25 @@ type Encoding struct {
 
 // Point is one named value read from the device.
 type Point struct {
-	ID       string
-	Name     string
-	Group    string        // "" for top-level points
-	Interval time.Duration // device poll interval or the group's override
-	Table    driver.Table
-	Address  uint16
-	Type     string // bool | int16 | uint16 | int32 | uint32 | float32
-	Bit      *int
-	Units    string
-	Scale    float64
-	Offset   float64
-	Invert   bool
-	Range    *Range
-	RawMin   *float64
-	RawMax   *float64
-	States   map[int]string
-	Subsys   string
-	Tags     []string
+	ID        string
+	Name      string
+	Group     string        // "" for top-level points
+	Interval  time.Duration // device poll interval or the group's override
+	Table     driver.Table
+	Address   uint16
+	Type      string // bool | int16 | uint16 | int32 | uint32 | float32
+	Bit       *int
+	Units     string
+	Scale     float64
+	Offset    float64
+	Invert    bool
+	Range     *Range
+	RawMin    *float64
+	RawMax    *float64
+	RawTolPct float64 // raw_tolerance_pct, default 2.5 (D-41)
+	States    map[int]string
+	Subsys    string
+	Tags      []string
 }
 
 // Width is the number of bits or registers the point occupies.
@@ -125,6 +126,10 @@ func (p *Point) Width() uint16 {
 	}
 	return 1
 }
+
+// DefaultRawTolerancePct is the contract default for raw_tolerance_pct
+// (D-41: 2.5 % [ASSUMED], in the spirit of NAMUR NE43).
+const DefaultRawTolerancePct = 2.5
 
 // Range is an engineering-unit plausibility range.
 type Range struct {
@@ -285,6 +290,7 @@ type rawPoint struct {
 	} `yaml:"range"`
 	RawMin    *float64          `yaml:"raw_min"`
 	RawMax    *float64          `yaml:"raw_max"`
+	RawTolPct *float64          `yaml:"raw_tolerance_pct"`
 	States    map[string]string `yaml:"states"`
 	Subsystem string            `yaml:"subsystem"`
 	Tags      []string          `yaml:"tags"`
@@ -432,6 +438,10 @@ func build(file string, rf *rawFile) (*Device, []error) {
 		}
 		if rp.Scale != nil {
 			p.Scale = *rp.Scale
+		}
+		p.RawTolPct = DefaultRawTolerancePct
+		if rp.RawTolPct != nil {
+			p.RawTolPct = *rp.RawTolPct
 		}
 		if rp.Range != nil {
 			p.Range = &Range{Min: rp.Range.Min, Max: rp.Range.Max}

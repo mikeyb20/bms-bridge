@@ -1,6 +1,6 @@
 # Demo device map for elevator-1. Mirrors the eval lab's own register map
 # (bms-bridge-evals lab/sims/elevator/map.yaml) point for point: AC-07 diffs them.
-# Copied from evals branch m-09-elevator-tap @ ea92b6f (not yet on evals main); recheck when it merges.
+# Matches evals main @ 95f9d58 (the evals pin); recheck whenever the pin moves.
 
 schema_version: 2
 device:

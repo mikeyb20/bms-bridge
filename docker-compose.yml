@@ -1,19 +1,17 @@
 # Demo stack: one command brings up the bridge, cmms-mock and the eval lab's
-# placeholder sims.   docker compose up --build --wait
+# Modbus simulators.   docker compose up --build --wait
 #
 # The lab services (sims, faultbox, webhook-tap, faultctl) are owned by
-# mikeyb20/bms-bridge-evals. They are built from that repo at the commit in
-# .evals-version (CI checks the two match). Once Michael tags evals v0.0.1
-# this switches to the published image ghcr.io/mikeyb20/bms-bridge-evals:<tag>.
+# mikeyb20/bms-bridge-evals and pulled as its published image at the tag in
+# .evals-version (CI checks the two match).
 #
-# At M-02 every lab service is a placeholder that answers GET /healthz only.
-# Real Modbus sims arrive with evals M-03. From M-04 the bridge loads and
-# validates configs/demo at start-up and exits if any file is invalid.
+# The bridge reaches both sims through faultbox (the fault-injection proxy):
+# faultbox:1502 -> ahu-sim:502 and faultbox:1503 -> elevator-sim:502, the
+# addresses in configs/demo. The bridge loads and validates configs/demo at
+# start-up and exits if any file is invalid.
 
 x-lab: &lab
-  image: bms-bridge-evals-lab:ad2b6542d450
-  build:
-    context: https://github.com/mikeyb20/bms-bridge-evals.git#ad2b6542d450882ef261cd2737140566ce9eb38d
+  image: ghcr.io/mikeyb20/bms-bridge-evals:v0.1.0
   healthcheck:
     test: ["CMD", "/evalkit", "healthcheck"]
     interval: 5s
@@ -64,13 +62,13 @@ services:
 
   ahu-sim:
     <<: *lab
-    command: ["ahu-sim"]
+    command: ["ahu-sim", "-advertise", "faultbox:1502"]
   elevator-sim:
     <<: *lab
-    command: ["elevator-sim"]
+    command: ["elevator-sim", "-advertise", "faultbox:1503"]
   faultbox:
     <<: *lab
-    command: ["faultbox"]
+    command: ["faultbox", "-route", ":1502=ahu-sim:502", "-route", ":1503=elevator-sim:502"]
   webhook-tap:
     <<: *lab
     command: ["webhook-tap"]

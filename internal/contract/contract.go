@@ -13,7 +13,10 @@ import (
 	"sync"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
+	"github.com/santhosh-tekuri/jsonschema/v6/kind"
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
 )
 
 //go:embed schemas/*.schema.json schemas/*.openapi.yaml
@@ -42,6 +45,7 @@ type Schema struct {
 	file string
 	ptr  string // JSON pointer to a schema inside the file ("" = root)
 	once sync.Once
+	doc  any // the parsed file, to explain "not" failures
 	sch  *jsonschema.Schema
 	err  error
 }
@@ -70,6 +74,7 @@ func (s *Schema) compile() (*jsonschema.Schema, error) {
 			s.err = fmt.Errorf("embedded %s: %w", s.file, err)
 			return
 		}
+		s.doc = doc
 		c := jsonschema.NewCompiler()
 		url := "mem://" + s.file
 		if err := c.AddResource(url, doc); err != nil {
@@ -121,26 +126,37 @@ func (s *Schema) ValidateJSON(raw []byte) ([]Violation, error) {
 	if !ok || verr == nil {
 		return nil, nil
 	}
-	return flatten(verr), nil
+	return s.flatten(verr), nil
 }
 
 // flatten keeps the deepest failing locations, so the message names the
-// field to fix rather than "/points/3 does not match oneOf".
-func flatten(verr *jsonschema.ValidationError) []Violation {
+// field to fix rather than "/points/3 does not match oneOf". Where a oneOf
+// or anyOf fails, it reports only the branch the document most nearly
+// matched: a point that breaks a point rule shouldn't also be told it is
+// "missing properties group, points" because it isn't a group.
+func (s *Schema) flatten(verr *jsonschema.ValidationError) []Violation {
 	var leaves []Violation
-	var walk func(u *jsonschema.OutputUnit)
-	walk = func(u *jsonschema.OutputUnit) {
-		if len(u.Errors) > 0 {
-			for i := range u.Errors {
-				walk(&u.Errors[i])
+	var walk func(e *jsonschema.ValidationError)
+	walk = func(e *jsonschema.ValidationError) {
+		switch e.ErrorKind.(type) {
+		case *kind.Not:
+			leaves = append(leaves, Violation{pointer(e.InstanceLocation), s.explainNot(e.SchemaURL)})
+			return
+		case *kind.OneOf, *kind.AnyOf:
+			if len(e.Causes) > 1 {
+				walk(closestBranch(e))
+				return
 			}
+		}
+		if len(e.Causes) == 0 {
+			leaves = append(leaves, Violation{pointer(e.InstanceLocation), e.ErrorKind.LocalizedString(printer)})
 			return
 		}
-		if u.Error != nil {
-			leaves = append(leaves, Violation{u.InstanceLocation, u.Error.String()})
+		for _, c := range e.Causes {
+			walk(c)
 		}
 	}
-	walk(verr.DetailedOutput())
+	walk(verr)
 
 	seen := map[Violation]bool{}
 	var out []Violation
@@ -168,4 +184,91 @@ func flatten(verr *jsonschema.ValidationError) []Violation {
 		out = append(out, Violation{"", verr.Error()})
 	}
 	return out
+}
+
+var printer = message.NewPrinter(language.English)
+
+func pointer(loc []string) string {
+	esc := strings.NewReplacer("~", "~0", "/", "~1")
+	var b strings.Builder
+	for _, t := range loc {
+		b.WriteString("/" + esc.Replace(t))
+	}
+	return b.String()
+}
+
+// closestBranch picks the failed oneOf/anyOf branch with the fewest "wrong
+// shape" errors (missing or extra properties, wrong type) at the value
+// itself, i.e. the branch the author was trying to write.
+func closestBranch(e *jsonschema.ValidationError) *jsonschema.ValidationError {
+	best, bestScore := e.Causes[0], -1
+	for _, c := range e.Causes {
+		score := 0
+		var count func(x *jsonschema.ValidationError)
+		count = func(x *jsonschema.ValidationError) {
+			if len(x.InstanceLocation) == len(e.InstanceLocation) {
+				switch x.ErrorKind.(type) {
+				case *kind.Required, *kind.AdditionalProperties, *kind.Type:
+					score++
+				}
+			}
+			for _, y := range x.Causes {
+				count(y)
+			}
+		}
+		count(c)
+		if bestScore < 0 || score < bestScore {
+			best, bestScore = c, score
+		}
+	}
+	return best
+}
+
+// explainNot turns "'not' failed" into what the rule forbids, by reading
+// the "not" subschema: an enum (reserved names) or required properties
+// (keys that can't be combined).
+func (s *Schema) explainNot(schemaURL string) string {
+	_, frag, _ := strings.Cut(schemaURL, "#")
+	node := s.doc
+	for _, tok := range strings.Split(strings.TrimPrefix(frag, "/"), "/") {
+		if tok == "" {
+			continue
+		}
+		tok = strings.NewReplacer("~1", "/", "~0", "~").Replace(tok)
+		switch n := node.(type) {
+		case map[string]any:
+			node = n[tok]
+		case []any:
+			var i int
+			if _, err := fmt.Sscan(tok, &i); err != nil || i >= len(n) {
+				return "'not' failed"
+			}
+			node = n[i]
+		default:
+			return "'not' failed"
+		}
+	}
+	m, _ := node.(map[string]any)
+	not, _ := m["not"].(map[string]any)
+	if enum, ok := not["enum"].([]any); ok {
+		var names []string
+		for _, v := range enum {
+			names = append(names, fmt.Sprint(v))
+		}
+		return "is reserved; must not be one of: " + strings.Join(names, ", ")
+	}
+	if branches, ok := not["anyOf"].([]any); ok {
+		var keys []string
+		for _, b := range branches {
+			bm, _ := b.(map[string]any)
+			req, _ := bm["required"].([]any)
+			for _, k := range req {
+				keys = append(keys, fmt.Sprint(k))
+			}
+		}
+		if len(keys) > 0 {
+			return "must not also set " + strings.Join(keys, " or ")
+		}
+	}
+	return "'not' failed"
 }
