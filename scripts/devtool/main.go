@@ -1,6 +1,6 @@
 // Command devtool implements the workflow commands behind scripts/dev:
-// preflight, build, the test tiers, verify, fence-check and the worktree
-// commands. docs/learn/dev-workflow.md explains why each one exists.
+// preflight, build, the test tiers, verify, the guards, the merge gate and the
+// worktree commands. docs/learn/dev-workflow.md explains why each one exists.
 //
 // It never connects to equipment: the only network it uses is GitHub, and the
 // only Modbus endpoints it starts are the simulators in docker-compose.yml.
@@ -20,6 +20,8 @@ type app struct {
 	out io.Writer // what the user reads
 	// gh calls the GitHub REST API (`gh api <args>`). Tests replace it.
 	gh func(args ...string) ([]byte, error)
+	// wtDir is where item worktrees go; empty means ~/code/.wt/<repo>.
+	wtDir string
 }
 
 type command struct {
@@ -36,6 +38,10 @@ func commands() []command {
 		{"test-slow", "", "Demo stack against the simulators in Docker, then torn down", (*app).testSlow},
 		{"verify", "<ID>", "Build, run the tests named after the ID (at least one), then test-fast", (*app).verify},
 		{"fence-check", "[ID]", "Changed files must be inside .fences/<ID>", (*app).fenceCheck},
+		{"guards", "", "Fence, simulators-only, ratchet, proof and diff coverage, against main", (*app).guards},
+		{"ci", "", "test plus guards: what the ci check runs, minus Docker and the evals", (*app).ci},
+		{"risk-tier", "<PR>", "The PR's tier by main's rules; fails if it still needs michael-ok", (*app).riskTier},
+		{"merge", "<PR> [--rebase]", "The only way to merge: checks, tier and freshness first", (*app).merge},
 		{"wt-new", "<ID> [name]", "New worktree and branch from fresh main", (*app).wtNew},
 		{"wt-done", "<ID>", "Remove that worktree and its local branch once merged", (*app).wtDone},
 		{"wt-prune", "", "List worktrees; remove clean ones whose PR is merged", (*app).wtPrune},
@@ -51,7 +57,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "dev:", err)
 		os.Exit(1)
 	}
-	a := &app{dir: dir, out: os.Stdout, gh: ghAPI(dir)}
+	a := &app{dir: dir, out: os.Stdout, gh: ghAPI(dir), wtDir: os.Getenv("DEV_WT_ROOT")}
 	os.Exit(a.dispatch(os.Args[1:]))
 }
 
@@ -79,7 +85,7 @@ func (a *app) dispatch(args []string) int {
 func (a *app) usage() {
 	a.printf("usage: scripts/dev <command>\n\n")
 	for _, c := range commands() {
-		a.printf("  %-24s %s\n", strings.TrimSpace(c.name+" "+c.args), c.help)
+		a.printf("  %-26s %s\n", strings.TrimSpace(c.name+" "+c.args), c.help)
 	}
 }
 

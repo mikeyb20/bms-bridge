@@ -85,10 +85,10 @@ func (a *app) worktrees() ([]worktree, error) {
 	return wts, nil
 }
 
-// wtRoot is ~/code/.wt/<repo>, or $DEV_WT_ROOT.
+// wtRoot is ~/code/.wt/<repo>, unless $DEV_WT_ROOT says otherwise.
 func (a *app) wtRoot() (string, error) {
-	if r := os.Getenv("DEV_WT_ROOT"); r != "" {
-		return r, nil
+	if a.wtDir != "" {
+		return a.wtDir, nil
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {

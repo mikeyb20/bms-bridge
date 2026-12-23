@@ -18,9 +18,11 @@ import (
 //	size: S
 //	internal/planner/planner.go
 //	internal/planner/*_test.go
+//	waive: proof - refactor, behaviour unchanged
 type fence struct {
-	size  string
-	globs []string
+	size    string
+	globs   []string
+	waivers map[string]string // guard name to reason
 }
 
 // sizeCaps limits code files per item, tests and docs not counted. M has no
@@ -28,7 +30,7 @@ type fence struct {
 var sizeCaps = map[string]int{"XS": 1, "S": 3, "M": -1}
 
 func parseFence(text string) (fence, error) {
-	var f fence
+	f := fence{waivers: map[string]string{}}
 	sc := bufio.NewScanner(strings.NewReader(text))
 	for sc.Scan() {
 		line, _, _ := strings.Cut(sc.Text(), "#")
@@ -38,6 +40,14 @@ func parseFence(text string) (fence, error) {
 		}
 		if v, ok := strings.CutPrefix(line, "size:"); ok {
 			f.size = strings.ToUpper(strings.TrimSpace(v))
+			continue
+		}
+		if v, ok := strings.CutPrefix(line, "waive:"); ok {
+			guard, why, _ := strings.Cut(strings.TrimSpace(v), " - ")
+			if !guardNames[guard] || strings.TrimSpace(why) == "" {
+				return f, fmt.Errorf("%q: want `waive: proof|coverage|ratchet - <reason>`", line)
+			}
+			f.waivers[guard] = strings.TrimSpace(why)
 			continue
 		}
 		if err := checkGlob(line); err != nil {

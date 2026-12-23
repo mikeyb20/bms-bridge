@@ -25,7 +25,7 @@ func TestWorktreeLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	const branch = "w-012-belt-stalls-after-reload"
-	dir := filepath.Join(os.Getenv("DEV_WT_ROOT"), branch)
+	dir := filepath.Join(s.wtDir, branch)
 	wantErr(t, s.wtNew([]string{"W-012", "other"}), "already has a worktree")
 
 	inside := scratch{t: t, log: s.log, app: &app{dir: dir, out: s.out}}
@@ -91,13 +91,6 @@ func TestPruneRemovesAMergedWorktree(t *testing.T) {
 
 func TestPreflight(t *testing.T) {
 	s := newScratch(t)
-	bin := t.TempDir() // preflight only looks tools up, so empty stand-ins do
-	for _, tool := range []string{"gh", "docker"} {
-		if err := os.WriteFile(filepath.Join(bin, tool), nil, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if err := s.preflight(nil); err != nil {
 		t.Fatal(err)
 	}

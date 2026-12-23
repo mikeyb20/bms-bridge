@@ -8,6 +8,34 @@ import (
 	"testing"
 )
 
+// TestMain keeps the git and CI settings of the machine running the tests out
+// of the scratch repos, and stands in for tools that preflight only looks up.
+func TestMain(m *testing.M) {
+	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GITHUB_HEAD_REF"} {
+		os.Unsetenv(k)
+	}
+	bin, err := os.MkdirTemp("", "dev-tools-")
+	if err != nil {
+		panic(err)
+	}
+	for _, tool := range []string{"gh", "docker"} {
+		if err := os.WriteFile(filepath.Join(bin, tool), nil, 0o755); err != nil {
+			panic(err)
+		}
+	}
+	for k, v := range map[string]string{
+		"GIT_CONFIG_GLOBAL": os.DevNull, "GIT_CONFIG_SYSTEM": os.DevNull,
+		"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+		"GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
+		"PATH": os.Getenv("PATH") + string(os.PathListSeparator) + bin,
+	} {
+		os.Setenv(k, v)
+	}
+	code := m.Run()
+	os.RemoveAll(bin)
+	os.Exit(code)
+}
+
 // scratch is a throwaway clone of a throwaway origin, so the commands run
 // against real git without touching this repo or the network.
 type scratch struct {
@@ -18,22 +46,11 @@ type scratch struct {
 
 func newScratch(t *testing.T) scratch {
 	t.Helper()
-	// Git and CI settings of the machine running the tests must not leak in.
-	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GITHUB_HEAD_REF"} {
-		t.Setenv(k, "")
-		os.Unsetenv(k)
-	}
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
-	for _, who := range []string{"AUTHOR", "COMMITTER"} {
-		t.Setenv("GIT_"+who+"_NAME", "t")
-		t.Setenv("GIT_"+who+"_EMAIL", "t@example.invalid")
-	}
+	t.Parallel() // each scratch repo is its own folder, and most of the time is git
 	root := t.TempDir()
-	t.Setenv("DEV_WT_ROOT", filepath.Join(root, "wt"))
 	origin, dir := filepath.Join(root, "origin.git"), filepath.Join(root, "clone")
 	var log strings.Builder
-	s := scratch{t: t, log: &log, app: &app{dir: root, out: &log}}
+	s := scratch{t: t, log: &log, app: &app{dir: root, out: &log, wtDir: filepath.Join(root, "wt")}}
 	s.gh = func(...string) ([]byte, error) { return nil, errors.New("this test expects no GitHub call") }
 	s.must("init", "--quiet", "--bare", "-b", "main", origin)
 	s.must("init", "--quiet", "-b", "main", dir)
