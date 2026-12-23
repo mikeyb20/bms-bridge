@@ -3,12 +3,16 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
+	"os"
 	"strings"
 	"testing"
 	"time"
 )
 
 const testRules = "# rules\nT2 internal/driver/**\nT2 CLAUDE.md\nT3 go.mod\n"
+
+const okFence = "size: S\na/x.go\n"
 
 func TestTier(t *testing.T) {
 	rules, err := parseRules(testRules)
@@ -20,18 +24,21 @@ func TestTier(t *testing.T) {
 		tier int
 		why  string
 	}{
-		"docs":                  {change{files: []string{"docs/a.md", "NEXT.md"}, branch: "tidy"}, 0, "documentation"},
-		"sensitive docs":        {change{files: []string{"CLAUDE.md"}, branch: "tidy"}, 2, "CLAUDE.md"},
-		"a readme in a driver":  {change{files: []string{"internal/driver/README.md"}}, 2, "sensitive"},
-		"code under docs":       {change{files: []string{"docs/x.go"}, branch: "w-1-x"}, 1, "routine"},
-		"one file and its test": {change{files: []string{"a/x.go", "a/x_test.go"}, branch: "w-1-x"}, 1, "routine"},
-		"tests only":            {change{files: []string{"a/x_test.go", "b/y_test.go"}, branch: "w-1-x"}, 1, "routine"},
-		"two packages":          {change{files: []string{"a/x.go", "b/y.go"}, branch: "w-1-x"}, 2, "2 packages"},
-		"four files":            {change{files: []string{"a/1.go", "a/2.go", "a/3.go", "a/4.go"}, branch: "w-1-x"}, 2, "4 code files"},
-		"no item":               {change{files: []string{"a/x.go"}, branch: "tidy"}, 2, "names no W item"},
-		"dependency":            {change{files: []string{"go.mod", "internal/driver/x.go"}, branch: "w-1-x"}, 3, "go.mod"},
-		"fence says M":          {change{files: []string{"a/x.go"}, branch: "w-1-x", fence: "size: M\na/x.go"}, 2, "size M"},
-		"waiver":                {change{files: []string{"a/x.go"}, branch: "w-1-x", fence: "size: S\na/x.go\nwaive: proof - rename"}, 2, "waives the proof"},
+		"docs":                   {change{files: []string{"docs/a.md", "NEXT.md"}, branch: "tidy"}, 0, "documentation"},
+		"sensitive docs":         {change{files: []string{"CLAUDE.md"}, branch: "tidy"}, 2, "CLAUDE.md"},
+		"a readme in a driver":   {change{files: []string{"internal/driver/README.md"}}, 2, "sensitive"},
+		"code under docs":        {change{files: []string{"docs/x.go"}, branch: "w-1-x", fence: okFence}, 1, "routine"},
+		"one file and its test":  {change{files: []string{"a/x.go", "a/x_test.go"}, branch: "w-1-x", fence: okFence}, 1, "routine"},
+		"tests only":             {change{files: []string{"a/x_test.go", "b/y_test.go"}, branch: "w-1-x", fence: okFence}, 1, "routine"},
+		"two packages":           {change{files: []string{"a/x.go", "b/y.go"}, branch: "w-1-x"}, 2, "2 packages"},
+		"four files":             {change{files: []string{"a/1.go", "a/2.go", "a/3.go", "a/4.go"}, branch: "w-1-x"}, 2, "4 code files"},
+		"no item":                {change{files: []string{"a/x.go"}, branch: "tidy"}, 2, "names no W item"},
+		"unreadable fence":       {change{files: []string{"a/x.go"}, branch: "w-1-x", fence: "../docs/f.md"}, 2, "fence can't be read"},
+		"docs on an item branch": {change{files: []string{"docs/a.md"}, branch: "w-1-x"}, 0, "documentation"},
+		"go in a test folder":    {change{files: []string{"a/testdata/x/x.go", "a/x.go"}, branch: "w-1-x", fence: okFence}, 2, "2 packages"},
+		"dependency":             {change{files: []string{"go.mod", "internal/driver/x.go"}, branch: "w-1-x"}, 3, "go.mod"},
+		"fence says M":           {change{files: []string{"a/x.go"}, branch: "w-1-x", fence: "size: M\na/x.go"}, 2, "size M"},
+		"waiver":                 {change{files: []string{"a/x.go"}, branch: "w-1-x", fence: "size: S\na/x.go\nwaive: proof - rename"}, 2, "waives the proof"},
 	} {
 		tier, why := c.change.tier(rules)
 		if tier != c.tier || !strings.Contains(strings.Join(why, "; "), c.why) {
@@ -41,6 +48,34 @@ func TestTier(t *testing.T) {
 	for _, bad := range []string{"", "T1 a/b", "T2", "T2 a b", "T2 [a"} {
 		if _, err := parseRules(bad); err == nil {
 			t.Errorf("rules %q accepted", bad)
+		}
+	}
+}
+
+// The real list, against the files it is meant to cover.
+func TestSensitiveList(t *testing.T) {
+	data, err := os.ReadFile("../../" + sensitiveFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := parseRules(string(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for file, want := range map[string]int{
+		"internal/driver/modbus/pdu.go": 2, "internal/planner/planner.go": 2, "internal/poller/poller.go": 2,
+		"internal/decode/decode.go": 2, "cmd/bridge/deps_test.go": 2, "cmd/bridge/main.go": 2, "cmd/cmms-mock/main.go": 2,
+		"internal/alarm/engine.go": 2, "internal/config/config.go": 2, "configs/demo/ahu-1.yaml": 2,
+		"cmms/store/schema.sql": 2, "internal/contract/schemas/device-map.schema.json": 2,
+		"internal/statusapi/statusapi.go": 2, "cmms/api/api.go": 2,
+		".github/workflows/ci.yml": 2, ".evals-version": 2, "scripts/dev": 2, ".claude/settings.json": 2,
+		".claude/skills/x/SKILL.md": 2, "CLAUDE.md": 2, "cmms/CLAUDE.md": 2, "AGENTS.md": 2,
+		"docker-compose.yml": 2, "compose.yaml": 2, "internal/config/.gitattributes": 2, "docs/spec/decisions.md": 2,
+		"go.mod": 3, "go.sum": 3, "go.work": 3, "cmd/bridge/go.mod": 3, "vendor/modules.txt": 3, "Dockerfile": 3,
+		"NEXT.md": 0, "docs/learn/modbus.md": 0, "README.md": 0,
+	} {
+		if got, _ := (change{files: []string{file}, branch: "w-1-x", fence: okFence}).tier(rules); got != want {
+			t.Errorf("%s is T%d, want T%d", file, got, want)
 		}
 	}
 }
@@ -59,6 +94,8 @@ type github struct {
 	branch    string
 	repo      string
 	mergeArgs string
+	run       map[string]any // overrides fields of every workflow run
+	events    []map[string]any
 }
 
 var t0 = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -125,17 +162,24 @@ func (g *github) answer(args ...string) ([]byte, error) {
 			"base": map[string]string{"ref": "main"},
 			"head": map[string]any{"sha": g.sha, "ref": g.branch, "repo": map[string]string{"full_name": g.repo}}})
 	case strings.Contains(url, "/issues/7/events"):
-		return json.Marshal([]map[string]any{{"event": "labeled", "created_at": g.labelled,
-			"actor": map[string]string{"login": g.by}, "label": map[string]string{"name": okLabel}}})
+		return json.Marshal(append([]map[string]any{{"event": "labeled", "created_at": g.labelled,
+			"actor": map[string]string{"login": g.by}, "label": map[string]string{"name": okLabel}}}, g.events...))
 	case strings.Contains(url, "/actions/runs?"):
 		return json.Marshal(map[string]any{"workflow_runs": g.runs})
 	case strings.Contains(url, "/check-runs"):
 		return json.Marshal(map[string]any{"check_runs": g.checks})
 	case strings.Contains(url, "/actions/runs/"):
 		id := url[strings.LastIndex(url, "/")+1:]
-		return json.Marshal(map[string]any{"path": g.runPath[id], "head_sha": g.sha})
+		run := map[string]any{"path": g.runPath[id], "head_sha": g.sha, "event": "pull_request",
+			"created_at": g.runs[len(g.runs)-1]["created_at"], "pull_requests": pullRef(7, "main")}
+		maps.Copy(run, g.run)
+		return json.Marshal(run)
 	}
 	return nil, fmt.Errorf("unexpected GitHub call %v", args)
+}
+
+func pullRef(n int, base string) []map[string]any {
+	return []map[string]any{{"number": n, "base": map[string]string{"ref": base}}}
 }
 
 func TestSensitiveChangeNeedsTheLabel(t *testing.T) {
@@ -193,6 +237,26 @@ func TestApprovalCarriesOverOnlyForTheSameDiff(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("same edit, another point", func(t *testing.T) {
+		g := newGitHub(t)
+		points := strings.Repeat("- id: p\n  scale: 1\n  offset: 0\n  units: Pa\n  alarm: true\n", 6)
+		edit := func(n int) string {
+			parts := strings.SplitAfter(points, "alarm: true\n")
+			parts[n] = strings.Replace(parts[n], "true", "false", 1)
+			return strings.Join(parts, "")
+		}
+		g.commit("map", map[string]string{"internal/driver/map.yaml": points})
+		g.must("push", "--quiet", "origin", "main")
+		g.must("switch", "--quiet", g.branch)
+		g.must("merge", "--quiet", "--no-edit", "main")
+		g.push(map[string]string{"internal/driver/map.yaml": edit(2)}, 1)
+		g.approve(2)
+		if err := g.riskTier([]string{"7"}); err != nil {
+			t.Fatal(err)
+		}
+		g.push(map[string]string{"internal/driver/map.yaml": edit(4)}, 5)
+		wantErr(t, g.merge([]string{"7"}), "no longer the one Michael approved")
+	})
 	t.Run("whitespace counts", func(t *testing.T) {
 		g := newGitHub(t)
 		g.approve(1)
@@ -224,14 +288,24 @@ func TestMergeRefuses(t *testing.T) {
 		spoil func(g *github)
 		want  string
 	}{
-		"red check":               {func(g *github) { g.report(50, "ci", ciFile, "failure") }, "ci is failure"},
-		"running check":           {func(g *github) { g.report(50, "ci", ciFile, "") }, "ci is still running"},
-		"skipped evals":           {func(g *github) { g.checks = g.checks[:1] }, "evals / bms-bridge evals has not run"},
-		"check from another file": {func(g *github) { g.report(50, "ci", ".github/workflows/fake.yml", "success") }, "came from .github/workflows/fake.yml"},
-		"check not from Actions":  {func(g *github) { g.checks[0]["app"] = map[string]string{"slug": "some-app"} }, "not reported by GitHub Actions"},
-		"closed":                  {func(g *github) { g.state = "closed" }, "not open"},
-		"fork":                    {func(g *github) { g.repo = "stranger/r" }, "another repository"},
-		"edited gate":             {func(g *github) { g.write(map[string]string{"go.mod": "module x\n"}) }, "differs from main"},
+		"red check":                 {func(g *github) { g.report(50, "ci", ciFile, "failure") }, "ci is failure"},
+		"running check":             {func(g *github) { g.report(50, "ci", ciFile, "") }, "ci is still running"},
+		"skipped evals":             {func(g *github) { g.checks = g.checks[:1] }, "evals / bms-bridge evals has not run"},
+		"check from another file":   {func(g *github) { g.report(50, "ci", ".github/workflows/fake.yml", "success") }, "came from .github/workflows/fake.yml"},
+		"check not from Actions":    {func(g *github) { g.checks[0]["app"] = map[string]string{"slug": "some-app"} }, "not reported by GitHub Actions"},
+		"closed":                    {func(g *github) { g.state = "closed" }, "not open"},
+		"fork":                      {func(g *github) { g.repo = "stranger/r" }, "another repository"},
+		"check of another PR":       {func(g *github) { g.run = map[string]any{"pull_requests": pullRef(8, "main")} }, "another pull request"},
+		"check into another branch": {func(g *github) { g.run = map[string]any{"pull_requests": pullRef(7, "x")} }, "another pull request"},
+		"check of a push":           {func(g *github) { g.run = map[string]any{"event": "push"} }, "(push)"},
+		"retargeted since": {func(g *github) {
+			g.events = []map[string]any{{"event": "base_ref_changed", "created_at": t0.Add(time.Minute)}}
+		}, "before the PR was pointed at main"},
+		"untracked file in the gate": {func(g *github) { g.write(map[string]string{"scripts/devtool/evil.go": "package main\n"}) }, "uncommitted files"},
+		"older gate": {func(g *github) {
+			g.commit("ahead of main", map[string]string{"scripts/dev": "edited"})
+		}, "differs from main"},
+		"edited gate": {func(g *github) { g.write(map[string]string{"go.mod": "module x\n"}) }, "uncommitted files"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			g := newGitHub(t)
@@ -261,7 +335,7 @@ func TestRoutinePRMergesWithoutALabel(t *testing.T) {
 	g.must("branch", "--quiet", "-D", g.branch)
 	g.branch = "w-013-routine"
 	g.must("branch", "--quiet", g.branch)
-	g.push(map[string]string{"a/a.go": "package a\n\nfunc One() int { return 2 }\n"}, 3)
+	g.push(map[string]string{"a/a.go": "package a\n\nfunc One() int { return 2 }\n", ".fences/W-013": "size: XS\na/a.go\n"}, 3)
 	if err := g.merge([]string{"7", "--rebase"}); err != nil {
 		t.Fatal(err)
 	}

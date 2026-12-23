@@ -73,7 +73,6 @@ func (c change) tier(rules []rule) (int, []string) {
 		for _, r := range rules {
 			if matchGlob(r.glob, f) {
 				raise(r.tier, fmt.Sprintf("%s is on the sensitive list (T%d %s)", f, r.tier, r.glob))
-				break
 			}
 		}
 		if isDoc(f) {
@@ -91,7 +90,11 @@ func (c change) tier(rules []rule) (int, []string) {
 	if code > maxRoutineFiles || len(packages) > 1 {
 		raise(2, fmt.Sprintf("size M: %d code files in %d packages", code, len(packages)))
 	}
-	if f, err := parseFence(c.fence); err == nil {
+	if f, err := parseFence(c.fence); err != nil {
+		if tier >= 1 && branchID(c.branch) != "" {
+			raise(2, "the fence can't be read: "+err.Error())
+		}
+	} else {
 		if f.size == "M" {
 			raise(2, "the fence says size M")
 		}
@@ -202,7 +205,7 @@ func (a *app) assess(slug string, p pull) (tier int, reasons []string, blocked s
 	if err != nil {
 		return tier, reasons, "", err
 	}
-	same, err := a.sameDiff(approved, p.Head.SHA)
+	same, err := a.sameChange(approved, p.Head.SHA)
 	if err != nil {
 		return tier, reasons, "", err
 	}
@@ -212,30 +215,43 @@ func (a *app) assess(slug string, p pull) (tier int, reasons []string, blocked s
 	return tier, reasons, "", nil
 }
 
+// prEvent is one entry of a pull request's history on GitHub.
+type prEvent struct {
+	Event     string
+	CreatedAt time.Time `json:"created_at"`
+	Actor     struct{ Login string }
+	Label     struct{ Name string }
+}
+
+// lastEvent returns when the newest matching event happened, or a zero time.
+func (a *app) lastEvent(slug string, pr int, match func(prEvent) bool) (time.Time, error) {
+	var last time.Time
+	for page := 1; ; page++ {
+		var events []prEvent
+		if err := a.getJSON(&events, fmt.Sprintf("repos/%s/issues/%d/events?per_page=100&page=%d", slug, pr, page)); err != nil {
+			return last, err
+		}
+		for _, e := range events {
+			if match(e) && e.CreatedAt.After(last) {
+				last = e.CreatedAt
+			}
+		}
+		if len(events) < 100 {
+			return last, nil
+		}
+	}
+}
+
 // approvedCommit returns the PR's head at the moment the label was last added:
 // the newest commit that had started a workflow run by then. GitHub records
 // both times, so an author can't backdate them the way commit dates can be.
 func (a *app) approvedCommit(slug string, p pull) (string, error) {
 	owner, _, _ := strings.Cut(slug, "/")
-	var labelled time.Time
-	for page := 1; ; page++ {
-		var events []struct {
-			Event     string
-			CreatedAt time.Time `json:"created_at"`
-			Actor     struct{ Login string }
-			Label     struct{ Name string }
-		}
-		if err := a.getJSON(&events, fmt.Sprintf("repos/%s/issues/%d/events?per_page=100&page=%d", slug, p.Number, page)); err != nil {
-			return "", err
-		}
-		for _, e := range events {
-			if e.Event == "labeled" && e.Label.Name == okLabel && e.Actor.Login == owner && e.CreatedAt.After(labelled) {
-				labelled = e.CreatedAt
-			}
-		}
-		if len(events) < 100 {
-			break
-		}
+	labelled, err := a.lastEvent(slug, p.Number, func(e prEvent) bool {
+		return e.Event == "labeled" && e.Label.Name == okLabel && e.Actor.Login == owner
+	})
+	if err != nil {
+		return "", err
 	}
 	if labelled.IsZero() {
 		return "", fmt.Errorf("no record of %s adding %s", owner, okLabel)
@@ -265,28 +281,29 @@ func (a *app) approvedCommit(slug string, p pull) (string, error) {
 	return sha, a.fetchCommit(sha)
 }
 
-// sameDiff reports whether two heads make the same change to main. Merging
-// main in moves line numbers and blob ids but not the change, so those are
-// left out; whitespace is kept, because it matters in YAML.
-func (a *app) sameDiff(x, y string) (bool, error) {
+// sameChange reports whether merging either commit into today's main gives
+// exactly the same files. That holds after main is merged in, and fails for any
+// other difference, including the same edit made in a different place.
+func (a *app) sameChange(x, y string) (bool, error) {
 	if x == y {
 		return true, nil
 	}
-	dx, err := a.normalDiff(x)
+	tx, okX, err := a.mergedTree(x)
 	if err != nil {
 		return false, err
 	}
-	dy, err := a.normalDiff(y)
-	return dx == dy, err
+	ty, okY, err := a.mergedTree(y)
+	return okX && okY && tx == ty, err
 }
 
-var hunkHeader = regexp.MustCompile(`(?m)^@@ .* @@.*$`)
-var blobLine = regexp.MustCompile(`(?m)^index [0-9a-f]+\.\.[0-9a-f]+( [0-7]+)?$`)
-
-func (a *app) normalDiff(sha string) (string, error) {
-	d, err := output(a.dir, "git", "diff", "--binary", "--full-index", "--no-renames", "--no-color", "--no-ext-diff",
-		"--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "origin/main..."+sha)
-	return blobLine.ReplaceAllString(hunkHeader.ReplaceAllString(d, "@@"), "index"), err
+// mergedTree returns the tree that merging sha into main would produce, or
+// false if it conflicts. Nothing is checked out or committed.
+func (a *app) mergedTree(sha string) (string, bool, error) {
+	tree, err := a.git("merge-tree", "--write-tree", "origin/main", sha)
+	if exitCode(err) == 1 {
+		return "", false, nil // a conflict, so someone resolved it by hand since
+	}
+	return tree, err == nil, err
 }
 
 func onePR(args []string) (int, error) {

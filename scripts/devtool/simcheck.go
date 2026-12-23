@@ -2,13 +2,15 @@ package main
 
 import (
 	"fmt"
+	"net/netip"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
 )
 
-// Hosts that demo files, fixtures and tests may name. The first group are the
+// Hosts that demo files, fixtures and tests may name. The first line is the
 // eval lab's simulators, the second is this machine, the third are fixture
 // names that the config tests only parse and never dial.
 var simHosts = map[string]bool{
@@ -17,16 +19,30 @@ var simHosts = map[string]bool{
 	"gw": true, "gw-b": true, "gw-9": true,
 }
 
+// harmlessIPs may appear in test inputs, but never as an address to dial.
+// 10.0.0.5 is the pretend remote caller in the status API's sign-in tests.
+var harmlessIPs = map[string]bool{"10.0.0.5": true}
+
+// docRanges are reserved for documentation (RFC 5737, RFC 3849), so nothing
+// real answers there.
+var docRanges = []netip.Prefix{
+	netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("198.51.100.0/24"),
+	netip.MustParsePrefix("203.0.113.0/24"), netip.MustParsePrefix("2001:db8::/32"),
+}
+
 var (
 	// address: "host:port" in a device map, on any port.
-	mapAddress = regexp.MustCompile(`(?m)^[^#\n]*\baddress:\s*["']?([A-Za-z0-9][A-Za-z0-9.-]*):\d+`)
+	mapAddress = regexp.MustCompile(`(?m)^[^#\n]*\baddress["']?\s*:\s*["']?([A-Za-z0-9_][A-Za-z0-9_.-]*):\d+`)
 	// host:port anywhere, on the ports building protocols and the lab use:
 	// Modbus TCP and TLS, the lab's faultbox, BACnet/IP.
-	fieldPort = regexp.MustCompile(`([A-Za-z0-9][A-Za-z0-9.-]*):(?:502|802|1502|1503|47808)\b`)
+	fieldPort = regexp.MustCompile(`([A-Za-z0-9_][A-Za-z0-9_.-]*):(?:502|802|1502|1503|47808)\b`)
+	// Any IP address written out, whatever it is used for.
+	ipLiteral = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}\b|\[[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*\]`)
 )
 
 // simCheck fails when anything the tests or the demo load names a host that
-// isn't a simulator, so no check can ever reach a real controller.
+// isn't a simulator. It catches a real controller's address being written down;
+// it can't see one that is put together at run time.
 func (a *app) simCheck([]string) error {
 	out, err := output(a.dir, "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
 	if err != nil {
@@ -54,8 +70,9 @@ func (a *app) simCheck([]string) error {
 }
 
 func isTestInput(file string) bool {
-	return strings.HasPrefix(file, "configs/") || isTest(file) ||
-		strings.HasPrefix(filepath.Base(file), "docker-compose") || strings.HasPrefix(file, "scripts/")
+	name := path.Base(file)
+	return strings.HasPrefix(file, "configs/") || isTestSupport(file) || strings.HasPrefix(file, "scripts/") ||
+		strings.HasPrefix(name, "docker-compose") || strings.HasPrefix(name, "compose")
 }
 
 func realHosts(text string) []string {
@@ -65,6 +82,19 @@ func realHosts(text string) []string {
 			if !simHosts[strings.ToLower(m[1])] {
 				bad = append(bad, m[1])
 			}
+		}
+	}
+	for _, lit := range ipLiteral.FindAllString(text, -1) {
+		ip, err := netip.ParseAddr(strings.Trim(lit, "[]"))
+		if err != nil || ip.IsLoopback() || ip.IsUnspecified() || harmlessIPs[lit] {
+			continue
+		}
+		documentation := false
+		for _, r := range docRanges {
+			documentation = documentation || r.Contains(ip)
+		}
+		if !documentation {
+			bad = append(bad, lit)
 		}
 	}
 	return bad

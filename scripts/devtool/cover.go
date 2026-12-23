@@ -96,7 +96,7 @@ func (a *app) diffCoverage([]string) error {
 	if err != nil {
 		return err
 	}
-	diff, err := output(a.dir, "git", "diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff", base+"...HEAD", "--", "*.go")
+	diff, err := output(a.dir, "git", "diff", "-U0", "--no-renames", "--no-color", "--no-ext-diff", "--text", base+"...HEAD", "--", "*.go")
 	if err != nil {
 		return err
 	}
@@ -104,6 +104,8 @@ func (a *app) diffCoverage([]string) error {
 	for f := range changed {
 		if isTest(f) {
 			delete(changed, f)
+		} else if ignoredDir(f) {
+			return fmt.Errorf("%s: `go test ./...` skips this folder, so its coverage can't be measured: move the code", f)
 		}
 	}
 	if len(changed) == 0 {

@@ -135,7 +135,10 @@ func testPattern(id string) string {
 
 // testRun is what a `go test` run did, by top-level test ("pkg.TestName").
 // skipped also lists subtests, because a test whose cases all skipped "passes".
-type testRun struct{ passed, failed, skipped []string }
+type testRun struct {
+	passed, failed, skipped []string
+	buildFailed             bool // a package didn't compile, so its tests never ran
+}
 
 type testEvent struct {
 	Action, Package, ImportPath, Test, Output string
@@ -204,6 +207,9 @@ func readEvents(r io.Reader) (testRun, string, error) {
 				logs[key] = &strings.Builder{}
 			}
 			logs[key].WriteString(e.Output)
+			if e.Test == "" && (strings.Contains(e.Output, "[build failed]") || strings.Contains(e.Output, "[setup failed]")) {
+				run.buildFailed = true
+			}
 		case "pass", "skip", "fail", "build-fail":
 			if e.Test != "" {
 				running[e.Package] = slices.DeleteFunc(running[e.Package], func(k string) bool { return k == key })

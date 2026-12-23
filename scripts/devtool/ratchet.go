@@ -3,9 +3,11 @@ package main
 import (
 	"fmt"
 	"go/ast"
+	"go/build"
 	"go/parser"
 	"go/token"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -108,7 +110,7 @@ func measureDebt(root string) (debt, error) {
 		} else if err != nil {
 			return nil, err
 		}
-		if err := measureFile(d, windows, private, file, src); err != nil {
+		if err := measureFile(root, d, windows, private, file, src); err != nil {
 			return nil, err
 		}
 	}
@@ -128,7 +130,7 @@ func measureDebt(root string) (debt, error) {
 	return d, nil
 }
 
-func measureFile(d debt, windows, private map[string][]string, file string, src []byte) error {
+func measureFile(root string, d debt, windows, private map[string][]string, file string, src []byte) error {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, file, src, parser.ParseComments)
 	if err != nil {
@@ -159,6 +161,10 @@ func measureFile(d debt, windows, private map[string][]string, file string, src 
 		}
 		return true
 	})
+	compiled, err := build.Default.MatchFile(filepath.Join(root, path.Dir(file)), path.Base(file))
+	if err != nil {
+		return err
+	}
 	for _, decl := range f.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok {
@@ -169,7 +175,8 @@ func measureFile(d debt, windows, private map[string][]string, file string, src 
 			add("long_functions", name)
 		}
 		if isTestFile {
-			if fn.Recv == nil && testNameRE.MatchString(name) && name != "TestMain" {
+			// A build tag or an odd file name can switch a test off silently.
+			if compiled && !ignoredDir(file) && fn.Recv == nil && testNameRE.MatchString(name) && name != "TestMain" {
 				add(testCount, name)
 			}
 		} else if fn.Recv == nil && !fn.Name.IsExported() && name != "main" && name != "init" {
@@ -192,4 +199,14 @@ func measureFile(d debt, windows, private map[string][]string, file string, src 
 		windows[w] = append(windows[w], fmt.Sprintf("%s:%d", file, at[i]))
 	}
 	return nil
+}
+
+// ignoredDir reports folders `go test ./...` never looks into.
+func ignoredDir(file string) bool {
+	for _, seg := range strings.Split(path.Dir(file), "/") {
+		if seg == "testdata" || (seg != "." && (seg[0] == '.' || seg[0] == '_')) {
+			return true
+		}
+	}
+	return false
 }

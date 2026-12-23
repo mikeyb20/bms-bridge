@@ -83,8 +83,12 @@ func checkGlob(g string) error {
 	return nil
 }
 
-// matchGlob is path.Match plus a trailing /** for "everything below".
+// matchGlob is path.Match plus a trailing /** for "everything below" and a
+// leading **/ for "a file of this name in any folder".
 func matchGlob(glob, file string) bool {
+	if name, ok := strings.CutPrefix(glob, "**/"); ok {
+		glob, file = name, path.Base(file)
+	}
 	if dir, ok := strings.CutSuffix(glob, "/**"); ok {
 		return strings.HasPrefix(file, dir+"/")
 	}
@@ -113,7 +117,7 @@ func (a *app) branch() (string, error) {
 }
 
 // unfenced branches carry setup and gate work Michael asked for by name.
-var unfenced = regexp.MustCompile(`^(setup|gate)-`)
+var unfenced = regexp.MustCompile(`^(claude/)?(setup|gate)-`)
 
 // fenceCheck looks at committed and uncommitted changes, so it can be run
 // before the commit as well as after.
@@ -198,8 +202,17 @@ func isDoc(file string) bool {
 	return strings.HasPrefix(file, ".fences/")
 }
 
-// isTest reports test code and test data, which size caps don't count.
+// isTest reports files that can't end up in a binary: tests and test data.
+// Other Go code in test folders counts as code, because a product package can
+// import it.
 func isTest(file string) bool {
-	return strings.HasSuffix(file, "_test.go") || strings.Contains("/"+file, "/testdata/") ||
-		strings.HasPrefix(file, "internal/testutil/")
+	if path.Ext(file) == ".go" {
+		return strings.HasSuffix(file, "_test.go")
+	}
+	return strings.Contains("/"+file, "/testdata/")
+}
+
+// isTestSupport adds the shared test helpers.
+func isTestSupport(file string) bool {
+	return isTest(file) || strings.HasPrefix(file, "internal/testutil/")
 }

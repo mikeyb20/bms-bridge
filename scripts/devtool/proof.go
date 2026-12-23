@@ -1,9 +1,11 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
+	"go/scanner"
 	"go/token"
 	"os"
 	"path"
@@ -19,13 +21,16 @@ type testKey struct{ dir, name string }
 // proofCheck runs every test this branch adds or changes against main's code.
 // Each must fail there: a test that already passes proves nothing about the
 // change. A package that doesn't compile against main counts as failing,
-// because its tests use something this branch adds.
+// because its tests use something this branch adds. Changed test data proves
+// the change too, when an existing test of its package fails on main with it.
 func (a *app) proofCheck([]string) error {
 	files, err := a.changedFiles()
 	if err != nil {
 		return err
 	}
-	if !slices.ContainsFunc(files, isBehaviour) {
+	if changed, err := a.behaviourChanged(files); err != nil {
+		return err
+	} else if !changed {
 		a.printf("no Go or SQL code changed, so there is nothing to prove\n")
 		return nil
 	}
@@ -40,9 +45,14 @@ func (a *app) proofCheck([]string) error {
 		return err
 	}
 	return a.atBase(func(base *app) error {
-		dirs := map[string]bool{}
+		dirs, dataDirs := map[string]bool{}, map[string]bool{}
 		for k := range head {
 			dirs[k.dir] = true
+		}
+		for _, f := range files {
+			if dir, _, ok := strings.Cut(f, "/testdata/"); ok {
+				dataDirs[dir] = true
+			}
 		}
 		before, err := testFuncsIn(base.dir, dirs)
 		if err != nil {
@@ -54,17 +64,30 @@ func (a *app) proofCheck([]string) error {
 				byDir[k.dir] = append(byDir[k.dir], k.name)
 			}
 		}
-		if len(byDir) == 0 {
-			return fmt.Errorf("code changed but no test was added or changed: add one that fails on main, or waive with a reason in the fence")
-		}
 		if err := overlayTests(a, base, files); err != nil {
 			return err
 		}
-		return a.proveAll(base, byDir)
+		proven, err := a.proveAll(base, byDir)
+		if err != nil {
+			return err
+		}
+		for _, dir := range sortedKeys(dataDirs) {
+			ok, err := a.dataProves(base, dir)
+			if err != nil {
+				return err
+			}
+			proven = proven || ok
+		}
+		if !proven {
+			return errors.New("code changed but no test was added or changed that fails on main: add one, or waive with a reason in the fence")
+		}
+		return nil
 	})
 }
 
-func (a *app) proveAll(base *app, byDir map[string][]string) error {
+// proveAll reports whether at least one test was proven, and fails if any of
+// them proves nothing.
+func (a *app) proveAll(base *app, byDir map[string][]string) (bool, error) {
 	var bad []string
 	for _, dir := range sortedKeys(byDir) {
 		names := byDir[dir]
@@ -73,7 +96,7 @@ func (a *app) proveAll(base *app, byDir map[string][]string) error {
 		onBase, baseErr := base.goTest("proof-base", args...)
 		onHead, err := a.goTest("proof-head", args...)
 		if err != nil {
-			return fmt.Errorf("the new tests fail on this branch: %w", err)
+			return false, fmt.Errorf("the new tests fail on this branch: %w", err)
 		}
 		for _, n := range names {
 			has := func(list []string) bool {
@@ -88,7 +111,7 @@ func (a *app) proveAll(base *app, byDir map[string][]string) error {
 				bad = append(bad, dir+"."+n+" is skipped on main")
 			case has(onBase.failed):
 				a.printf("  proven %s.%s: fails on main, passes here\n", dir, n)
-			case baseErr != nil:
+			case baseErr != nil && onBase.buildFailed:
 				a.printf("  proven %s.%s: doesn't compile on main, passes here\n", dir, n)
 			default:
 				bad = append(bad, dir+"."+n+" did not run on main")
@@ -96,9 +119,69 @@ func (a *app) proveAll(base *app, byDir map[string][]string) error {
 		}
 	}
 	if len(bad) > 0 {
-		return fmt.Errorf("not proof:\n  %s", strings.Join(bad, "\n  "))
+		return false, fmt.Errorf("not proof:\n  %s", strings.Join(bad, "\n  "))
 	}
-	return nil
+	return len(byDir) > 0, nil
+}
+
+// dataProves runs a package's tests on main with this branch's test data, and
+// reports whether one fails there. That they pass here is the test job's work.
+func (a *app) dataProves(base *app, dir string) (bool, error) {
+	onBase, err := base.goTest("proof-base", "./"+dir)
+	if err == nil || onBase.buildFailed {
+		return false, nil // no news: the data alone changed nothing on main
+	}
+	for _, t := range onBase.failed {
+		a.printf("  proven %s: fails on main with this branch's test data\n", t)
+	}
+	return len(onBase.failed) > 0, nil
+}
+
+// behaviourChanged reports whether code changed, not only its comments.
+func (a *app) behaviourChanged(files []string) (bool, error) {
+	ref, err := a.baseRef()
+	if err != nil {
+		return false, err
+	}
+	sha, err := a.git("merge-base", ref, "HEAD")
+	if err != nil {
+		return false, err
+	}
+	for _, f := range files {
+		if !isBehaviour(f) {
+			continue
+		}
+		before, errB := output(a.dir, "git", "show", sha+":"+f)
+		after, errA := output(a.dir, "git", "show", "HEAD:"+f)
+		if errA != nil || errB != nil || path.Ext(f) != ".go" {
+			return true, nil // added, deleted, or not Go
+		}
+		if withoutComments(before) != withoutComments(after) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// withoutComments returns the tokens of Go source without its comments, except
+// //go: lines, which change how the code is built.
+func withoutComments(src string) string {
+	fset := token.NewFileSet()
+	var s scanner.Scanner
+	s.Init(fset.AddFile("", -1, len(src)), []byte(src), nil, scanner.ScanComments)
+	var out strings.Builder
+	for {
+		_, tok, lit := s.Scan()
+		switch {
+		case tok == token.EOF:
+			return out.String()
+		case tok == token.COMMENT && !strings.HasPrefix(lit, "//go:"):
+			continue
+		case tok == token.SEMICOLON:
+			lit = "" // written or implied by a line end
+		}
+		fmt.Fprintf(&out, "%s %s\n", tok, lit)
+	}
 }
 
 // isBehaviour reports files whose change needs a test: product and tool code.
@@ -158,7 +241,7 @@ func testFuncsIn(root string, dirs map[string]bool) (map[testKey]string, error) 
 // base tree, deletions included.
 func overlayTests(a, base *app, files []string) error {
 	for _, file := range files {
-		if !isTest(file) {
+		if !isTestSupport(file) {
 			continue
 		}
 		dst := filepath.Join(base.dir, file)

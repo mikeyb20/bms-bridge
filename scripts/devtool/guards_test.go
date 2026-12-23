@@ -73,6 +73,50 @@ func TestMovedTestIsNotNew(t *testing.T) {
 	wantErr(t, s.proofCheck(nil), "no test was added or changed")
 }
 
+func TestCommentOnlyChangeNeedsNoProof(t *testing.T) {
+	s := onBranch(t, "")
+	s.commit("comment", map[string]string{"a/two.go": "package a\n\n// Two is wrong on purpose.\nfunc Two() int { return 3 }\n"})
+	if err := s.proofCheck(nil); err != nil {
+		t.Fatal(err)
+	}
+	s.commit("build line", map[string]string{"a/two.go": "//go:build linux\n\npackage a\n\nfunc Two() int { return 3 }\n"})
+	wantErr(t, s.proofCheck(nil), "no test was added")
+}
+
+func TestPanicOnMainIsNotProofForItsNeighbours(t *testing.T) {
+	s := onBranch(t, "")
+	s.commit("fix", map[string]string{"a/two.go": fixTwo["a/two.go"], "a/two_test.go": `package a
+
+import "testing"
+
+func TestW012_A(t *testing.T) {
+	if Two() != 2 {
+		panic("wrong")
+	}
+}
+func TestW012_B(t *testing.T) {}
+`})
+	wantErr(t, s.proofCheck(nil), "a.TestW012_B did not run on main")
+}
+
+func TestChangedTestDataIsProof(t *testing.T) {
+	s := newScratch(t)
+	files := map[string]string{
+		"c/c.go": "package c\n\nfunc OK(s string) bool { return s != \"\" }\n",
+		"c/c_test.go": "package c\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestBad(t *testing.T) {\n\tb, _ := os.ReadFile(\"testdata/bad\")\n" +
+			"\tif OK(string(b)) {\n\t\tt.Fatal(\"accepted\")\n\t}\n}\n",
+		"c/testdata/bad": ""}
+	s.commit("c", files)
+	s.must("push", "--quiet", "origin", "main")
+	s.must("switch", "--quiet", "-c", "w-012-c")
+	s.commit("stricter", map[string]string{"c/c.go": "package c\n\nfunc OK(s string) bool { return s != \"\" && s != \"x\" }\n", "c/testdata/bad": "x"})
+	if err := s.proofCheck(nil); err != nil {
+		t.Fatalf("%v\n%s", err, s.log)
+	}
+	s.commit("data that shows nothing", map[string]string{"c/testdata/bad": "", "c/testdata/other": "y"})
+	wantErr(t, s.proofCheck(nil), "fails on main")
+}
+
 func TestWaivers(t *testing.T) {
 	s := onBranch(t, "waive: proof - refactor\nwaive: coverage - refactor\nwaive: ratchet - test moved to W-013\n")
 	s.must("rm", "--quiet", "a/one_test.go")
@@ -98,6 +142,16 @@ func TestDiffCoverage(t *testing.T) {
 	}
 }
 
+func TestCoverageCantBeHidden(t *testing.T) {
+	const dead = "\n\nfunc Dead() int {\n\tx := 1\n\tx++\n\treturn x\n}\n"
+	s := onBranch(t, "")
+	s.commit("attributes", map[string]string{"a/.gitattributes": "*.go -diff\n", "a/two.go": "package a" + dead})
+	wantErr(t, s.diffCoverage(nil), "a/two.go:")
+	s.commit("test folder", map[string]string{"a/two.go": "package a\n", "a/testdata/eng/eng.go": "package eng" + dead})
+	wantErr(t, s.diffCoverage(nil), "a/testdata/eng/eng.go", "move the code")
+	wantErr(t, s.proofCheck(nil), "no test was added")
+}
+
 func TestChangedLines(t *testing.T) {
 	got := changedLines("diff --git a/x.go b/x.go\n--- a/x.go\n+++ b/x.go\n@@ -1 +1,2 @@ func\n+a\n+++ b/fake.go\n@@ -9,2 +10,0 @@\n-gone\n@@ -20 +21 @@\n+z\n" +
 		"diff --git a/y.go b/y.go\n--- a/y.go\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-gone\n")
@@ -108,18 +162,25 @@ func TestChangedLines(t *testing.T) {
 
 func TestSimCheck(t *testing.T) {
 	s := newScratch(t)
-	// Written with @ for the colon, or sim-check would refuse this very file.
-	real := func(s string) string { return strings.ReplaceAll(s, "@", ":") }
+	// Written with @ for a colon and ~ for a dot, or sim-check would refuse
+	// this very file.
+	real := strings.NewReplacer("@", ":", "~", ".").Replace
 	ok := "endpoint:\n  address: \"faultbox:1502\"\npoints:\n  - {source: {table: input, address: 100}}\n"
-	s.commit("demo", map[string]string{"configs/demo/ahu.yaml": ok, "docs/x.md": real("10.0.0.7@502")})
+	s.commit("demo", map[string]string{"configs/demo/ahu.yaml": ok, "docs/x.md": real("10~0~0~7@502")})
 	if err := s.simCheck(nil); err != nil {
 		t.Fatal(err)
 	}
 	for file, body := range map[string]string{
-		"configs/demo/real.yaml":  "endpoint: {address: 192.168.1.20@5020}\n",
+		"configs/demo/real.yaml":  "endpoint: {address: 192~168~1~20@5020}\n",
 		"a/testdata/x.yaml":       "address: 'plc.building.lan@502'\n",
-		"a/dial_test.go":          "package a\n\nvar addr = \"10.1.2.3@47808\"\n",
+		"a/dial_test.go":          "package a\n\nvar addr = \"10~1~2~3@47808\"\n",
 		"docker-compose.demo.yml": "command: [-route, \":1502=chiller-7@502\"]\n",
+		"compose.yaml":            "command: [-route, \":1502=chiller-7@502\"]\n",
+		"configs/demo/under.yaml": "endpoint: {address: plant_gw@502}\n",
+		"configs/demo/json.yaml":  "\"address\": \"plant@5020\"\n",
+		"configs/demo/v6.yaml":    "host: \"[fd00@@5]\"\n",
+		"b/join_test.go":          "package b\n\nvar host, port = \"10~1~2~3\", \"502\"\n",
+		"internal/testutil/x.go":  "package testutil\n\nconst a = \"10~1~2~3@5020\"\n",
 	} {
 		s.write(map[string]string{file: real(body)}) // not even committed
 		wantErr(t, s.simCheck(nil), file)
@@ -138,6 +199,13 @@ func TestRatchet(t *testing.T) {
 
 	s.commit("swap it for a skipped one", map[string]string{"a/one_test.go": "package a\n\nimport \"testing\"\n\nfunc TestOne(t *testing.T) { t.Skip(\"flaky\") }\n"})
 	wantErr(t, s.ratchet(nil), "skipped_tests rose")
+}
+
+func TestSwitchedOffTestCountsAsLost(t *testing.T) {
+	s := onBranch(t, "")
+	src := s.must("show", "HEAD:a/one_test.go") + "\n"
+	s.commit("switch it off", map[string]string{"a/one_test.go": "//go:build never\n\n" + src})
+	wantErr(t, s.ratchet(nil), "test_count fell")
 }
 
 func TestMeasureDebt(t *testing.T) {

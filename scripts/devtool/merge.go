@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // requiredChecks must be green on the PR's head. Each names the workflow file
@@ -59,7 +60,7 @@ func (a *app) merge(args []string) error {
 	} else if out != "0" {
 		return fmt.Errorf("the branch is %s commits behind main: merge main in and let the checks run again", out)
 	}
-	if err := a.checksGreen(slug, p.Head.SHA); err != nil {
+	if err := a.checksGreen(slug, p); err != nil {
 		return err
 	}
 	if err := a.reportTier(slug, p); err != nil {
@@ -80,6 +81,12 @@ func (a *app) merge(args []string) error {
 // gateIsMains refuses to run a gate that differs from the one on main, so a
 // branch that edits the gate can't merge itself with the edited copy.
 func (a *app) gateIsMains() error {
+	paths := []string{"scripts", "go.mod", "go.sum", "go.work", "go.work.sum", "vendor"}
+	if d, err := a.git(append([]string{"status", "--porcelain", "--"}, paths...)...); err != nil {
+		return err
+	} else if d != "" {
+		return fmt.Errorf("uncommitted files could change this gate:\n%s", d)
+	}
 	if _, err := a.git("diff", "--quiet", "origin/main", "--", "scripts", "go.mod", "go.sum"); err != nil {
 		if exitCode(err) == 1 {
 			return errors.New("scripts/ here differs from main: run merge from an up-to-date main")
@@ -91,7 +98,13 @@ func (a *app) gateIsMains() error {
 
 var runURL = regexp.MustCompile(`/actions/runs/(\d+)/`)
 
-func (a *app) checksGreen(slug, sha string) error {
+func (a *app) checksGreen(slug string, p pull) error {
+	sha := p.Head.SHA
+	// Runs from before the PR was pointed at main tested another merge.
+	retargeted, err := a.lastEvent(slug, p.Number, func(e prEvent) bool { return e.Event == "base_ref_changed" })
+	if err != nil {
+		return err
+	}
 	latest := map[string]checkRun{}
 	for page := 1; ; page++ {
 		var res struct {
@@ -120,7 +133,7 @@ func (a *app) checksGreen(slug, sha string) error {
 		case c.Conclusion != "success":
 			bad = append(bad, want.name+" is "+c.Conclusion)
 		default:
-			if err := a.fromWorkflow(slug, sha, c, want.workflow); err != nil {
+			if err := a.fromWorkflow(slug, p, c, want.workflow, retargeted); err != nil {
 				bad = append(bad, want.name+": "+err.Error())
 			}
 		}
@@ -131,20 +144,35 @@ func (a *app) checksGreen(slug, sha string) error {
 	return nil
 }
 
-func (a *app) fromWorkflow(slug, sha string, c checkRun, workflow string) error {
+// fromWorkflow makes sure a green check is about this PR going into main: the
+// same commit can have runs from other PRs and other base branches.
+func (a *app) fromWorkflow(slug string, p pull, c checkRun, workflow string, after time.Time) error {
 	m := runURL.FindStringSubmatch(c.DetailsURL)
 	if m == nil || c.App.Slug != "github-actions" {
 		return errors.New("was not reported by GitHub Actions")
 	}
 	var run struct {
-		Path    string
-		HeadSHA string `json:"head_sha"`
+		Path, Event  string
+		HeadSHA      string    `json:"head_sha"`
+		CreatedAt    time.Time `json:"created_at"`
+		PullRequests []struct {
+			Number int
+			Base   struct{ Ref string }
+		} `json:"pull_requests"`
 	}
 	if err := a.getJSON(&run, "repos/"+slug+"/actions/runs/"+m[1]); err != nil {
 		return err
 	}
-	if path, _, _ := strings.Cut(run.Path, "@"); path != workflow || run.HeadSHA != sha {
-		return fmt.Errorf("came from %s, not %s", run.Path, workflow)
+	if path, _, _ := strings.Cut(run.Path, "@"); path != workflow || run.HeadSHA != p.Head.SHA || run.Event != "pull_request" {
+		return fmt.Errorf("came from %s (%s), not %s", run.Path, run.Event, workflow)
 	}
-	return nil
+	if !run.CreatedAt.After(after) {
+		return errors.New("ran before the PR was pointed at main: push or re-run it")
+	}
+	for _, pr := range run.PullRequests {
+		if pr.Number == p.Number && pr.Base.Ref == "main" {
+			return nil
+		}
+	}
+	return fmt.Errorf("ran for another pull request, not #%d into main", p.Number)
 }
