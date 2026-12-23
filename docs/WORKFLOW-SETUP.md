@@ -10,6 +10,22 @@
 3. Each item: a branch `w-<number>-<name>`, a fence in `.fences/<ID>`, a failing test named after the ID, the change, then `scripts/dev verify <ID>`.
 4. Milestones come from [docs/spec/04-build-plan.md](spec/04-build-plan.md). The spec's master copy is `docs/spec/` (D-42).
 
+## Pieces
+The setup skill now tracks each piece on its own instead of one version for the whole repo (its 2026-12-23 edit).
+
+| Piece | Version | State | PR | Date | Note |
+|---|---|---|---|---|---|
+| `clean` | first | installed | PR 1 | 2026-12-22 | |
+| `commands` | first | own | PR 1 | 2026-12-22 | `scripts/dev`, one tested Go tool (ADR 0006) |
+| `test-fast` | first | installed | PR 1 | 2026-12-22 | |
+| `work-loop` | 2026-12-22 | installed | PR 1 | 2026-12-22 | Milestones need no second plan approval (D-45) |
+| `guards` | 2026-12-21 | own | PR 2 | when PR 2 merges | GitHub-hosted runners, no hand-posted `ci` (D-43); ADR 0007 |
+| `pr-template` | 2026-12-21 | installed | PR 2 | when PR 2 merges | |
+| `permissions` | 2026-12-23 | installed | PR 2 | when PR 2 merges | |
+| `screen-check` | 2026-12-22 | missing | – | – | No user interface yet; comes with W-006 |
+| `night-review` | 2026-12-23 | missing | – | – | New in the skill after the start plan was approved; Michael's to choose |
+| `harness`, `code-map`, `speed` | first | skipped | – | – | See "Skipped or deferred" |
+
 ## Phases
 | Step | State | Where |
 |---|---|---|
