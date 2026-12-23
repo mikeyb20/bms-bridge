@@ -1,0 +1,8 @@
+#!/bin/sh
+# The repo's workflow commands. Run `scripts/dev help` for the list.
+# Everything real is in scripts/devtool (Go, stdlib only), so the same code
+# runs on a laptop, in a cloud session and in CI.
+set -eu
+root="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
+cd "$root"
+exec go run ./scripts/devtool "$@"

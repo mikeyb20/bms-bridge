@@ -31,9 +31,11 @@ go run ./cmd/bridge validate configs/demo
 | `internal/` | Bridge packages (driver, planner, config, store, alarms, notifier, console as they arrive) |
 | `configs/demo/` | Demo device maps (AHU and elevator), matching the eval lab's simulators |
 | `cmms/` | cmms-mock store (SQLite) and HTTP API |
-| `docs/spec/` | Snapshot of the spec (rev 5); contracts live in the evals repo |
+| `docs/spec/` | The spec (rev 5, master copy); contracts live in the evals repo |
 | `docs/learn/` | Learning pages: what each part is, why it was chosen, how to improve it |
 | `docs/adr/` | Architecture decision records |
+| `scripts/dev` | Workflow commands: `scripts/dev help` ([why each one exists](docs/learn/dev-workflow.md)) |
+| `NEXT.md` | What is being worked on, in order |
 | `.evals-version` | The evals version that gates this repo (owned by Michael) |
 
 ## Licence
