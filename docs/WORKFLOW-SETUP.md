@@ -47,6 +47,8 @@ Go service (stdlib first, no cgo), two binaries (`bridge`, `cmms-mock`), SQLite 
 | `fence-check` | Fails on a branch with files outside its fence |
 | `wt-new`, `wt-done`, `wt-prune` | Create a worktree; refuse to remove it before its PR is merged |
 
+`/code-review medium` found 7 problems in the commands before the PR opened, all fixed with tests: the fence ignored uncommitted files, a crashed test binary hid its reason, `verify` accepted a neighbour's ID and skipped tests, `wt-done` broke when run from the worktree it removes, Ctrl-C left the demo stack up, and code branches without an item skipped the fence.
+
 ## Baseline and metrics
 Measured 2026-12-22 in the cloud session (4 cores).
 
@@ -85,5 +87,6 @@ No installs on Michael's PC, no changes to bms-bridge-evals or the evals pin, si
 ## Decided without asking
 - The commands are one Go program with tests, not shell scripts ([ADR 0006](adr/0006-workflow-commands.md)).
 - `wt-done` and `wt-prune` remove a worktree only when a merged PR contains its last commit. The skill also allows "remote branch gone", which can't tell a merged branch from one that was never pushed.
+- `fence-check` fails on a branch that changes code but names no W item, except `setup-*` and `gate-*` branches. Cloud branches may put `claude/` in front.
 - Fences carry a `size:` line, so the size cap is checked rather than assumed.
 - Start plan items 1, 2, 3, 6 and 8 are recorded as D-42 to D-45 in `docs/spec/decisions.md`.

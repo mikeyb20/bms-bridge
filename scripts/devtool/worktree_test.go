@@ -47,7 +47,9 @@ func TestWorktreeLifecycle(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "scratch.txt")); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.wtPrune(nil); err != nil {
+	// Run from inside the worktree it removes: the branch must go too.
+	inside.gh = s.gh
+	if err := inside.wtDone([]string{"W-012"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
@@ -70,6 +72,20 @@ func TestPruneKeepsAFreshWorktree(t *testing.T) {
 	}
 	if wt, err := s.findWorktree("W-013"); err != nil || wt == nil {
 		t.Fatalf("fresh worktree was removed (%v)", err)
+	}
+}
+
+func TestPruneRemovesAMergedWorktree(t *testing.T) {
+	s := newScratch(t)
+	if err := s.wtNew([]string{"W-014"}); err != nil {
+		t.Fatal(err)
+	}
+	s.prs(s.must("rev-parse", "w-014"), true)
+	if err := s.wtPrune(nil); err != nil {
+		t.Fatal(err)
+	}
+	if wt, err := s.findWorktree("W-014"); err != nil || wt != nil {
+		t.Fatalf("merged worktree still there (%v)", err)
 	}
 }
 

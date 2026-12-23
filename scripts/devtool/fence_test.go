@@ -22,6 +22,34 @@ func TestFenceCheckOnABranch(t *testing.T) {
 	wantErr(t, s.fenceCheck(nil), "moved.go")
 }
 
+func TestFenceCheckSeesUncommittedWork(t *testing.T) {
+	s := newScratch(t)
+	s.must("switch", "--quiet", "-c", "claude/W-012-belt")
+	s.commit("fence", map[string]string{".fences/W-012": "size: XS\na/a.go\n"})
+	if err := s.fenceCheck(nil); err != nil {
+		t.Fatal(err)
+	}
+	s.write(map[string]string{"untracked.go": "package r\n"})
+	wantErr(t, s.fenceCheck(nil), "untracked.go")
+	s.must("add", "untracked.go")
+	wantErr(t, s.fenceCheck(nil), "untracked.go")
+}
+
+func TestBranchWithoutAnItem(t *testing.T) {
+	s := newScratch(t)
+	s.must("switch", "--quiet", "-c", "tidy")
+	s.commit("docs", map[string]string{"docs/x.md": "x"})
+	if err := s.fenceCheck(nil); err != nil {
+		t.Fatalf("docs only: %v", err)
+	}
+	s.commit("code", map[string]string{"a/a.go": "package a\n"})
+	wantErr(t, s.fenceCheck(nil), "names no item")
+	s.must("branch", "--quiet", "-m", "gate-pin")
+	if err := s.fenceCheck(nil); err != nil {
+		t.Fatalf("gate branch: %v", err)
+	}
+}
+
 func TestFenceRules(t *testing.T) {
 	for name, c := range map[string]struct {
 		fence string

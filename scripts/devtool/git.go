@@ -65,6 +65,16 @@ func (a *app) changedFiles() ([]string, error) {
 	return splitNUL(out), nil
 }
 
+// uncommittedFiles lists staged, unstaged and untracked files.
+func (a *app) uncommittedFiles() ([]string, error) {
+	tracked, err := output(a.dir, "git", "diff", "--name-only", "--no-renames", "-z", "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	untracked, err := output(a.dir, "git", "ls-files", "--others", "--exclude-standard", "-z")
+	return append(splitNUL(tracked), splitNUL(untracked)...), err
+}
+
 func splitNUL(s string) []string {
 	return strings.FieldsFunc(s, func(r rune) bool { return r == 0 })
 }

@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -81,9 +82,10 @@ func matchGlob(glob, file string) bool {
 	return err == nil && ok
 }
 
-var branchRE = regexp.MustCompile(`^w-([0-9]+)(-|$)`)
+var branchRE = regexp.MustCompile(`(?i)^(?:claude/)?w-([0-9]+)(-|$)`)
 
 // branchID turns branch w-012-belt-stall into W-012, or "" for other branches.
+// Cloud sessions may put claude/ in front.
 func branchID(branch string) string {
 	if m := branchRE.FindStringSubmatch(branch); m != nil {
 		return "W-" + m[1]
@@ -100,9 +102,25 @@ func (a *app) branch() (string, error) {
 	return a.git("rev-parse", "--abbrev-ref", "HEAD")
 }
 
+// unfenced branches carry setup and gate work Michael asked for by name.
+var unfenced = regexp.MustCompile(`^(setup|gate)-`)
+
+// fenceCheck looks at committed and uncommitted changes, so it can be run
+// before the commit as well as after.
 func (a *app) fenceCheck(args []string) error {
+	files, err := a.changedFiles()
+	if err != nil {
+		return err
+	}
+	uncommitted, err := a.uncommittedFiles()
+	if err != nil {
+		return err
+	}
+	files = append(files, uncommitted...)
+	slices.Sort(files)
+	files = slices.Compact(files)
+
 	var id string
-	var err error
 	if len(args) > 0 {
 		if id, err = oneID(args); err != nil {
 			return err
@@ -113,8 +131,11 @@ func (a *app) fenceCheck(args []string) error {
 			return err
 		}
 		if id = branchID(b); id == "" {
-			a.printf("branch %q is not a w- branch, so it has no fence to check\n", b)
-			return nil
+			if unfenced.MatchString(b) || !slices.ContainsFunc(files, func(f string) bool { return !isDoc(f) }) {
+				a.printf("branch %q has no fence to check: docs only, or setup/gate work\n", b)
+				return nil
+			}
+			return fmt.Errorf("branch %q changes code but names no item: call it w-<number>-<name>, or run fence-check <ID>", b)
 		}
 	}
 	data, err := os.ReadFile(filepath.Join(a.dir, ".fences", id))
@@ -124,10 +145,6 @@ func (a *app) fenceCheck(args []string) error {
 	f, err := parseFence(string(data))
 	if err != nil {
 		return fmt.Errorf(".fences/%s: %w", id, err)
-	}
-	files, err := a.changedFiles()
-	if err != nil {
-		return err
 	}
 	return f.check(id, files)
 }

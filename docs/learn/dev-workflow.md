@@ -27,8 +27,8 @@ flowchart LR
 | `test-fast` | Every unit test | Failures and a one-line count; full log in `.out/` | Non-zero exit |
 | `test` | The same tests | Adds gofmt, vet, static build and the race detector | Non-zero exit |
 | `test-slow` | `docker-compose.yml` | The demo stack up against the simulators, probed, then removed | Container logs; the stack is still removed |
-| `verify <ID>` | Tests named after the ID | Which ones passed | **Zero matching tests is a failure** |
-| `fence-check` | `.fences/<ID>` and the branch's diff | Nothing if inside | Lists every file outside the fence |
+| `verify <ID>` | Tests named after the ID | Which ones passed | **Zero matching tests is a failure**, and so is a skipped one |
+| `fence-check` | `.fences/<ID>` and the branch's diff | Nothing if inside | Lists every file outside the fence, committed or not. A branch that changes code but names no item fails too |
 | `wt-new`, `wt-done`, `wt-prune` | An ID | A separate folder per item | Never removes a worktree that is dirty or whose PR isn't merged |
 
 Nothing here talks to equipment. Unit tests use in-process fakes on the loopback address, and `test-slow` starts the eval lab's simulators.

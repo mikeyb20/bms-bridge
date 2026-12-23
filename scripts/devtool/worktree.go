@@ -199,12 +199,18 @@ func (a *app) wtDone(args []string) error {
 // removeWorktree removes a merged worktree and its branch. Without --force,
 // git itself refuses when the worktree has changed or untracked files.
 func (a *app) removeWorktree(wt worktree) error {
-	if _, err := a.git("worktree", "remove", wt.path); err != nil {
+	wts, err := a.worktrees()
+	if err != nil {
+		return err
+	}
+	// From the main checkout, because a.dir may be the folder being removed.
+	main := &app{dir: wts[0].path}
+	if _, err := main.git("worktree", "remove", wt.path); err != nil {
 		return err
 	}
 	// -D because a squash merge leaves the branch looking unmerged to git;
 	// merged() has already matched its tip to the merged PR.
-	if _, err := a.git("branch", "-D", wt.branch); err != nil {
+	if _, err := main.git("branch", "-D", wt.branch); err != nil {
 		return err
 	}
 	a.printf("removed %s and branch %s\n", wt.path, wt.branch)
@@ -278,6 +284,6 @@ func (a *app) wtPrune([]string) error {
 			return err
 		}
 	}
-	_, err = a.git("worktree", "prune")
+	_, err = (&app{dir: wts[0].path}).git("worktree", "prune")
 	return err
 }
