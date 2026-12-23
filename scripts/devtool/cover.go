@@ -11,7 +11,24 @@ import (
 )
 
 // minDiffCoverage is the share of changed, executable lines the tests must run.
+// Lines that only hand an error up (`return x, err`) are not counted: they hold
+// no logic, and forcing each one to fail costs tests that assert nothing.
 const minDiffCoverage = 80
+
+var plumbing = regexp.MustCompile(`^\s*return (.*, )?err$`)
+
+// dropPlumbing removes those lines from the changed lines of each file.
+func (a *app) dropPlumbing(changed map[string][]int) error {
+	for file, lines := range changed {
+		data, err := os.ReadFile(filepath.Join(a.dir, file))
+		if err != nil {
+			return err
+		}
+		src := strings.Split(string(data), "\n")
+		changed[file] = slices.DeleteFunc(lines, func(n int) bool { return n <= len(src) && plumbing.MatchString(src[n-1]) })
+	}
+	return nil
+}
 
 var hunkRE = regexp.MustCompile(`^@@ -\S+ \+(\d+)(?:,(\d+))? @@`)
 
@@ -93,6 +110,9 @@ func (a *app) diffCoverage([]string) error {
 		a.printf("no code lines changed\n")
 		return nil
 	}
+	if err := a.dropPlumbing(changed); err != nil {
+		return err
+	}
 	out, err := a.outDir()
 	if err != nil {
 		return err
@@ -122,6 +142,21 @@ func (a *app) diffCoverage([]string) error {
 	return nil
 }
 
+// appendRange adds file:line, or widens the last entry when it ends one before.
+func appendRange(list []string, file string, line int) []string {
+	if n := len(list); n > 0 {
+		from, to, isRange := strings.Cut(list[n-1], "-")
+		if !isRange {
+			to = from[strings.LastIndex(from, ":")+1:]
+		}
+		if strings.HasPrefix(from, file+":") && to == strconv.Itoa(line-1) {
+			list[n-1] = fmt.Sprintf("%s-%d", from, line)
+			return list
+		}
+	}
+	return append(list, fmt.Sprintf("%s:%d", file, line))
+}
+
 func diffCover(changed map[string][]int, blocks map[string][]block) (covered, total int, missed []string) {
 	for _, file := range sortedKeys(changed) {
 		for _, line := range changed[file] {
@@ -133,7 +168,7 @@ func diffCover(changed map[string][]int, blocks map[string][]block) (covered, to
 			if slices.ContainsFunc(blocks[file], func(b block) bool { return on(b) && b.hit }) {
 				covered++
 			} else {
-				missed = append(missed, fmt.Sprintf("%s:%d", file, line))
+				missed = appendRange(missed, file, line)
 			}
 		}
 	}

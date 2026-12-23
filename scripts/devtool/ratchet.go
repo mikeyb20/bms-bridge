@@ -43,7 +43,7 @@ var debtMetrics = []string{"dup_windows", "dup_private_names", "boundary_violati
 var (
 	todoRE    = regexp.MustCompile(`\b(TODO|FIXME)\b`)
 	trackedRE = regexp.MustCompile(`\b(W|ER|M|Q|D)-[A-Z0-9-]*\d`)
-	skipRE    = regexp.MustCompile(`\bt\.Skip(f|Now)?\(`)
+	skipCalls = map[string]bool{"Skip": true, "Skipf": true, "SkipNow": true}
 )
 
 // ratchet compares this branch's debt with main's. Nothing may get worse: old
@@ -130,7 +130,7 @@ func measureDebt(root string) (debt, error) {
 
 func measureFile(d debt, windows, private map[string][]string, file string, src []byte) error {
 	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, file, src, 0)
+	f, err := parser.ParseFile(fset, file, src, parser.ParseComments)
 	if err != nil {
 		return err
 	}
@@ -143,6 +143,22 @@ func measureFile(d debt, windows, private map[string][]string, file string, src 
 			}
 		}
 	}
+	for _, group := range f.Comments {
+		for _, c := range group.List {
+			if todoRE.MatchString(c.Text) && !trackedRE.MatchString(c.Text) {
+				add("untracked_todos", c.Text)
+			}
+		}
+	}
+	isTestFile := strings.HasSuffix(file, "_test.go")
+	ast.Inspect(f, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok && isTestFile {
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && skipCalls[sel.Sel.Name] {
+				add("skipped_tests", fmt.Sprintf("line %d", fset.Position(call.Pos()).Line))
+			}
+		}
+		return true
+	})
 	for _, decl := range f.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
 		if !ok {
@@ -152,7 +168,7 @@ func measureFile(d debt, windows, private map[string][]string, file string, src 
 		if fset.Position(fn.End()).Line-fset.Position(fn.Pos()).Line+1 > longFunction {
 			add("long_functions", name)
 		}
-		if strings.HasSuffix(file, "_test.go") {
+		if isTestFile {
 			if fn.Recv == nil && testNameRE.MatchString(name) && name != "TestMain" {
 				add(testCount, name)
 			}
@@ -163,18 +179,12 @@ func measureFile(d debt, windows, private map[string][]string, file string, src 
 	var code []string // lines without comments, blanks and lone brackets
 	var at []int
 	for i, line := range strings.Split(string(src), "\n") {
-		if todoRE.MatchString(line) && !trackedRE.MatchString(line) && strings.Contains(line, "//") {
-			add("untracked_todos", strings.TrimSpace(line))
-		}
-		if skipRE.MatchString(line) && strings.HasSuffix(file, "_test.go") {
-			add("skipped_tests", strings.TrimSpace(line))
-		}
 		line, _, _ = strings.Cut(line, "//")
 		if line = strings.TrimSpace(line); strings.Trim(line, "{}(), ") != "" {
 			code, at = append(code, line), append(at, i+1)
 		}
 	}
-	if strings.HasSuffix(file, "_test.go") {
+	if isTestFile {
 		return nil // test tables repeat on purpose
 	}
 	for i := 0; i+dupWindow <= len(code); i++ {
