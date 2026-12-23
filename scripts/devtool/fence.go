@@ -202,17 +202,17 @@ func isDoc(file string) bool {
 	return strings.HasPrefix(file, ".fences/")
 }
 
-// isTest reports files that can't end up in a binary: tests and test data.
-// Other Go code in test folders counts as code, because a product package can
-// import it.
+// isTest reports files that can't end up in a binary: tests, test data, and the
+// shared helpers, which the ratchet stops product code from importing. Other Go
+// code in test folders counts as code, because a product package can import it.
 func isTest(file string) bool {
+	if strings.HasPrefix(file, testHelpers) {
+		return true
+	}
 	if path.Ext(file) == ".go" {
 		return strings.HasSuffix(file, "_test.go")
 	}
 	return strings.Contains("/"+file, "/testdata/")
 }
 
-// isTestSupport adds the shared test helpers.
-func isTestSupport(file string) bool {
-	return isTest(file) || strings.HasPrefix(file, "internal/testutil/")
-}
+const testHelpers = "internal/testutil/"

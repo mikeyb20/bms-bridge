@@ -138,6 +138,7 @@ func testPattern(id string) string {
 type testRun struct {
 	passed, failed, skipped []string
 	buildFailed             bool // a package didn't compile, so its tests never ran
+	crashed                 bool // a test binary died, so its later tests never ran
 }
 
 type testEvent struct {
@@ -210,12 +211,16 @@ func readEvents(r io.Reader) (testRun, string, error) {
 			if e.Test == "" && (strings.Contains(e.Output, "[build failed]") || strings.Contains(e.Output, "[setup failed]")) {
 				run.buildFailed = true
 			}
+			if strings.HasPrefix(e.Output, "panic: ") || strings.HasPrefix(e.Output, "fatal error: ") {
+				run.crashed = true
+			}
 		case "pass", "skip", "fail", "build-fail":
 			if e.Test != "" {
 				running[e.Package] = slices.DeleteFunc(running[e.Package], func(k string) bool { return k == key })
 			} else if e.Action == "fail" {
 				// The test binary died (panic, os.Exit, timeout): the tests it
 				// was running never report, and their output holds the reason.
+				run.crashed = run.crashed || len(running[e.Package]) > 0
 				for _, k := range running[e.Package] {
 					if logs[k] != nil {
 						failures.WriteString(logs[k].String())

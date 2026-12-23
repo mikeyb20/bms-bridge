@@ -145,6 +145,13 @@ func measureFile(root string, d debt, windows, private map[string][]string, file
 			}
 		}
 	}
+	// Product code that imports the test helpers would ship code the other
+	// guards treat as a test.
+	if !isTest(file) && slices.ContainsFunc(f.Imports, func(im *ast.ImportSpec) bool {
+		return strings.Contains(strings.Trim(im.Path.Value, `"`)+"/", "/"+testHelpers)
+	}) {
+		add("boundary_violations", "imports test helpers")
+	}
 	for _, group := range f.Comments {
 		for _, c := range group.List {
 			if todoRE.MatchString(c.Text) && !trackedRE.MatchString(c.Text) {

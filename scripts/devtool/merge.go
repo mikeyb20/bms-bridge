@@ -87,7 +87,7 @@ func (a *app) gateIsMains() error {
 	} else if d != "" {
 		return fmt.Errorf("uncommitted files could change this gate:\n%s", d)
 	}
-	if _, err := a.git("diff", "--quiet", "origin/main", "--", "scripts", "go.mod", "go.sum"); err != nil {
+	if _, err := a.git(append([]string{"diff", "--quiet", "origin/main", "--"}, paths...)...); err != nil {
 		if exitCode(err) == 1 {
 			return errors.New("scripts/ here differs from main: run merge from an up-to-date main")
 		}
@@ -167,7 +167,7 @@ func (a *app) fromWorkflow(slug string, p pull, c checkRun, workflow string, aft
 		return fmt.Errorf("came from %s (%s), not %s", run.Path, run.Event, workflow)
 	}
 	if !run.CreatedAt.After(after) {
-		return errors.New("ran before the PR was pointed at main: push or re-run it")
+		return errors.New("ran before the PR was pointed at main: push a commit so they run again")
 	}
 	for _, pr := range run.PullRequests {
 		if pr.Number == p.Number && pr.Base.Ref == "main" {

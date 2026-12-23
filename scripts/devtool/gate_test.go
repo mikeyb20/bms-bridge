@@ -24,21 +24,22 @@ func TestTier(t *testing.T) {
 		tier int
 		why  string
 	}{
-		"docs":                   {change{files: []string{"docs/a.md", "NEXT.md"}, branch: "tidy"}, 0, "documentation"},
-		"sensitive docs":         {change{files: []string{"CLAUDE.md"}, branch: "tidy"}, 2, "CLAUDE.md"},
-		"a readme in a driver":   {change{files: []string{"internal/driver/README.md"}}, 2, "sensitive"},
-		"code under docs":        {change{files: []string{"docs/x.go"}, branch: "w-1-x", fence: okFence}, 1, "routine"},
-		"one file and its test":  {change{files: []string{"a/x.go", "a/x_test.go"}, branch: "w-1-x", fence: okFence}, 1, "routine"},
-		"tests only":             {change{files: []string{"a/x_test.go", "b/y_test.go"}, branch: "w-1-x", fence: okFence}, 1, "routine"},
-		"two packages":           {change{files: []string{"a/x.go", "b/y.go"}, branch: "w-1-x"}, 2, "2 packages"},
-		"four files":             {change{files: []string{"a/1.go", "a/2.go", "a/3.go", "a/4.go"}, branch: "w-1-x"}, 2, "4 code files"},
-		"no item":                {change{files: []string{"a/x.go"}, branch: "tidy"}, 2, "names no W item"},
-		"unreadable fence":       {change{files: []string{"a/x.go"}, branch: "w-1-x", fence: "../docs/f.md"}, 2, "fence can't be read"},
-		"docs on an item branch": {change{files: []string{"docs/a.md"}, branch: "w-1-x"}, 0, "documentation"},
-		"go in a test folder":    {change{files: []string{"a/testdata/x/x.go", "a/x.go"}, branch: "w-1-x", fence: okFence}, 2, "2 packages"},
-		"dependency":             {change{files: []string{"go.mod", "internal/driver/x.go"}, branch: "w-1-x"}, 3, "go.mod"},
-		"fence says M":           {change{files: []string{"a/x.go"}, branch: "w-1-x", fence: "size: M\na/x.go"}, 2, "size M"},
-		"waiver":                 {change{files: []string{"a/x.go"}, branch: "w-1-x", fence: "size: S\na/x.go\nwaive: proof - rename"}, 2, "waives the proof"},
+		"docs":                     {change{files: []string{"docs/a.md", "NEXT.md"}, branch: "tidy"}, 0, "documentation"},
+		"sensitive docs":           {change{files: []string{"CLAUDE.md"}, branch: "tidy"}, 2, "CLAUDE.md"},
+		"a readme in a driver":     {change{files: []string{"internal/driver/README.md"}}, 2, "sensitive"},
+		"code under docs":          {change{files: []string{"docs/x.go"}, branch: "w-1-x", fence: okFence}, 1, "routine"},
+		"one file and its test":    {change{files: []string{"a/x.go", "a/x_test.go"}, branch: "w-1-x", fence: okFence}, 1, "routine"},
+		"tests only":               {change{files: []string{"a/x_test.go", "b/y_test.go"}, branch: "w-1-x", fence: okFence}, 1, "routine"},
+		"two packages":             {change{files: []string{"a/x.go", "b/y.go"}, branch: "w-1-x"}, 2, "2 packages"},
+		"four files":               {change{files: []string{"a/1.go", "a/2.go", "a/3.go", "a/4.go"}, branch: "w-1-x"}, 2, "4 code files"},
+		"no item":                  {change{files: []string{"a/x.go"}, branch: "tidy"}, 2, "names no W item"},
+		"unreadable fence":         {change{files: []string{"a/x.go"}, branch: "w-1-x", fence: "../docs/f.md"}, 2, "fence can't be read"},
+		"docs on an item branch":   {change{files: []string{"docs/a.md"}, branch: "w-1-x"}, 0, "documentation"},
+		"fix with a shared helper": {change{files: []string{"a/x.go", "internal/testutil/eq.go"}, branch: "w-1-x", fence: okFence}, 1, "routine"},
+		"go in a test folder":      {change{files: []string{"a/testdata/x/x.go", "a/x.go"}, branch: "w-1-x", fence: okFence}, 2, "2 packages"},
+		"dependency":               {change{files: []string{"go.mod", "internal/driver/x.go"}, branch: "w-1-x"}, 3, "go.mod"},
+		"fence says M":             {change{files: []string{"a/x.go"}, branch: "w-1-x", fence: "size: M\na/x.go"}, 2, "size M"},
+		"waiver":                   {change{files: []string{"a/x.go"}, branch: "w-1-x", fence: "size: S\na/x.go\nwaive: proof - rename"}, 2, "waives the proof"},
 	} {
 		tier, why := c.change.tier(rules)
 		if tier != c.tier || !strings.Contains(strings.Join(why, "; "), c.why) {
@@ -71,11 +72,38 @@ func TestSensitiveList(t *testing.T) {
 		".github/workflows/ci.yml": 2, ".evals-version": 2, "scripts/dev": 2, ".claude/settings.json": 2,
 		".claude/skills/x/SKILL.md": 2, "CLAUDE.md": 2, "cmms/CLAUDE.md": 2, "AGENTS.md": 2,
 		"docker-compose.yml": 2, "compose.yaml": 2, "internal/config/.gitattributes": 2, "docs/spec/decisions.md": 2,
-		"go.mod": 3, "go.sum": 3, "go.work": 3, "cmd/bridge/go.mod": 3, "vendor/modules.txt": 3, "Dockerfile": 3,
+		"go.mod": 3, "go.sum": 3, "go.work": 3, "cmd/bridge/go.mod": 3, "vendor/modules.txt": 3, "Dockerfile": 3, "Dockerfile.sim": 3, ".dockerignore": 3,
+		"docs/learn/compose.md": 0, "docs/learn/Dockerfile-notes.md": 0,
 		"NEXT.md": 0, "docs/learn/modbus.md": 0, "README.md": 0,
 	} {
 		if got, _ := (change{files: []string{file}, branch: "w-1-x", fence: okFence}).tier(rules); got != want {
 			t.Errorf("%s is T%d, want T%d", file, got, want)
+		}
+	}
+}
+
+// A rule that names a folder without /** protects nothing in it.
+func TestSensitiveListNamesNoBareFolder(t *testing.T) {
+	data, err := os.ReadFile("../../" + sensitiveFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := parseRules(string(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rules {
+		if info, err := os.Stat("../../" + r.glob); err == nil && info.IsDir() {
+			t.Errorf("%s is a folder: write %s/**", r.glob, r.glob)
+		}
+	}
+}
+
+func TestRulesThatWouldMatchNothing(t *testing.T) {
+	for _, glob := range []string{"internal/driver/", "/internal/driver/**", "./internal/driver/**", "**/testdata/**",
+		"internal/*/store/**", "../x/**", "**", "a/**/b"} {
+		if _, err := parseRules("T2 " + glob); err == nil {
+			t.Errorf("%s was accepted", glob)
 		}
 	}
 }

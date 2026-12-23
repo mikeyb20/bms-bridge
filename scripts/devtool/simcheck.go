@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -32,12 +33,16 @@ var docRanges = []netip.Prefix{
 
 var (
 	// address: "host:port" in a device map, on any port.
-	mapAddress = regexp.MustCompile(`(?m)^[^#\n]*\baddress["']?\s*:\s*["']?([A-Za-z0-9_][A-Za-z0-9_.-]*):\d+`)
+	mapAddress = regexp.MustCompile(`(?im)^[^#\n]*\baddress["']?\s*:\s*["']?([A-Za-z0-9_][A-Za-z0-9_.-]*):\d+`)
 	// host:port anywhere, on the ports building protocols and the lab use:
 	// Modbus TCP and TLS, the lab's faultbox, BACnet/IP.
 	fieldPort = regexp.MustCompile(`([A-Za-z0-9_][A-Za-z0-9_.-]*):(?:502|802|1502|1503|47808)\b`)
-	// Any IP address written out, whatever it is used for.
-	ipLiteral = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}\b|\[[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*\]`)
+	// Any IP address written out, whatever it is used for. The second form also
+	// finds times and MAC addresses, which don't parse as an address.
+	ipLiterals = []*regexp.Regexp{
+		regexp.MustCompile(`\b(\d{1,3}(?:\.\d{1,3}){3})\b`),
+		regexp.MustCompile(`(?:^|[^0-9A-Za-z_:.])([0-9A-Fa-f]{0,4}:[0-9A-Fa-f:]*:[0-9A-Fa-f:.]*)`),
+	}
 )
 
 // simCheck fails when anything the tests or the demo load names a host that
@@ -71,7 +76,7 @@ func (a *app) simCheck([]string) error {
 
 func isTestInput(file string) bool {
 	name := path.Base(file)
-	return strings.HasPrefix(file, "configs/") || isTestSupport(file) || strings.HasPrefix(file, "scripts/") ||
+	return strings.HasPrefix(file, "configs/") || isTest(file) || strings.HasPrefix(file, "scripts/") ||
 		strings.HasPrefix(name, "docker-compose") || strings.HasPrefix(name, "compose")
 }
 
@@ -84,18 +89,20 @@ func realHosts(text string) []string {
 			}
 		}
 	}
-	for _, lit := range ipLiteral.FindAllString(text, -1) {
-		ip, err := netip.ParseAddr(strings.Trim(lit, "[]"))
-		if err != nil || ip.IsLoopback() || ip.IsUnspecified() || harmlessIPs[lit] {
-			continue
-		}
-		documentation := false
-		for _, r := range docRanges {
-			documentation = documentation || r.Contains(ip)
-		}
-		if !documentation {
-			bad = append(bad, lit)
+	for _, re := range ipLiterals {
+		for _, m := range re.FindAllStringSubmatch(text, -1) {
+			lit := strings.TrimRight(m[1], ".")
+			if ip, err := netip.ParseAddr(lit); err == nil && !harmlessIP(ip) {
+				bad = append(bad, lit)
+			}
 		}
 	}
 	return bad
+}
+
+func harmlessIP(ip netip.Addr) bool {
+	if ip.IsLoopback() || ip.IsUnspecified() || harmlessIPs[ip.String()] {
+		return true
+	}
+	return slices.ContainsFunc(docRanges, func(r netip.Prefix) bool { return r.Contains(ip) })
 }

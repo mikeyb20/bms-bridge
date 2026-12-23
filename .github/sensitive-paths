@@ -47,8 +47,8 @@ T2 .mcp.json
 T2 **/CLAUDE.md
 T2 **/AGENTS.md
 T2 **/.gitattributes
-T2 **/docker-compose*
-T2 **/compose*
+T2 **/docker-compose*.y*ml
+T2 **/compose*.y*ml
 
 # Added: the spec is the source of truth.
 T2 docs/spec/**
@@ -59,4 +59,6 @@ T3 **/go.sum
 T3 **/go.work
 T3 **/go.work.sum
 T3 vendor/**
-T3 **/Dockerfile*
+T3 **/Dockerfile
+T3 **/Dockerfile.*
+T3 **/.dockerignore

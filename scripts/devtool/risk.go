@@ -28,6 +28,10 @@ type rule struct {
 	glob string
 }
 
+// ruleRE allows only the forms matchGlob understands, so a slip can't leave a
+// folder unprotected without anyone noticing.
+var ruleRE = regexp.MustCompile(`^(?:\*\*/[\w.*-]+|(?:[\w.-]*\w[\w.-]*/)+\*\*|(?:[\w.-]*\w[\w.-]*/)*[\w.*-]*\w[\w.*-]*)$`)
+
 func parseRules(text string) ([]rule, error) {
 	var rules []rule
 	for i, line := range strings.Split(text, "\n") {
@@ -39,8 +43,8 @@ func parseRules(text string) ([]rule, error) {
 		if len(f) != 2 || (f[0] != "T2" && f[0] != "T3") {
 			return nil, fmt.Errorf("%s:%d: want `T2 <path>` or `T3 <path>`", sensitiveFile, i+1)
 		}
-		if _, err := path.Match(f[1], ""); err != nil {
-			return nil, fmt.Errorf("%s:%d: %w", sensitiveFile, i+1, err)
+		if !ruleRE.MatchString(f[1]) {
+			return nil, fmt.Errorf("%s:%d: %q would match nothing: want dir/file, dir/** or **/name, with * in the last part only", sensitiveFile, i+1, f[1])
 		}
 		rules = append(rules, rule{int(f[0][1] - '0'), f[1]})
 	}
@@ -212,7 +216,7 @@ func (a *app) assess(slug string, p pull) (tier int, reasons []string, blocked s
 	if !same {
 		return tier, reasons, fmt.Sprintf("the change is no longer the one Michael approved (at %.7s): it needs %s removed and added again", approved, okLabel), nil
 	}
-	return tier, reasons, "", nil
+	return tier, append(reasons, fmt.Sprintf("Michael approved it at %.7s", approved)), "", nil
 }
 
 // prEvent is one entry of a pull request's history on GitHub.

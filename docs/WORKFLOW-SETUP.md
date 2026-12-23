@@ -66,6 +66,8 @@ Go service (stdlib first, no cgo), two binaries (`bridge`, `cmms-mock`), SQLite 
 ## Review of the guards
 A fresh context reviewed PR 2 before it opened and called it not ready: 11 ways past the gate and 2 refusals of good changes. All are fixed, each with a test. The worst: an approved edit could be moved to a different alarm without a new approval; a check from another pull request counted; and `go.work`, `vendor/` or `compose.yaml` could change what is built without Michael seeing it.
 
+A second fresh context then checked the fixes. It found the approval, check and tier logic sound, and 8 smaller problems, all fixed with tests: 2 refused ordinary good changes (two tests that both crash on main, and a new shared test helper), and the rest were gaps such as a mistyped sensitive path that silently protected nothing.
+
 ## Baseline and metrics
 Measured 2026-12-22 in the cloud session (4 cores).
 
@@ -111,5 +113,5 @@ No installs on Michael's PC, no changes to bms-bridge-evals or the evals pin, si
 - Diff coverage leaves out lines that only return an error, and needs 80% of the rest.
 - The evals run on documentation PRs too, as today.
 - Pushing the images is retried up to 3 times; GitHub's registry failed twice on PR 1. The evals are never retried.
-- Added to the sensitive paths after the review, for Michael to strike if he disagrees: `cmd/**`, `internal/store/**`, `.claude/**`, `.mcp.json`, `CLAUDE.md` and `AGENTS.md` and `.gitattributes` in any folder, compose files, `docs/spec/**`, `go.work`, `vendor/**`, and `go.mod` and `go.sum` in any folder.
+- Added to the sensitive paths after the review, for Michael to strike if he disagrees: `cmd/**`, `internal/store/**`, `.claude/**`, `.mcp.json`, `CLAUDE.md` and `AGENTS.md` and `.gitattributes` in any folder, compose files, `docs/spec/**`, `go.work`, `vendor/**`, `.dockerignore`, and `go.mod` and `go.sum` in any folder.
 - Start plan items 1, 2, 3, 6 and 8 are recorded as D-42 to D-45 in `docs/spec/decisions.md`.

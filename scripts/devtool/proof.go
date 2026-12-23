@@ -21,8 +21,9 @@ type testKey struct{ dir, name string }
 // proofCheck runs every test this branch adds or changes against main's code.
 // Each must fail there: a test that already passes proves nothing about the
 // change. A package that doesn't compile against main counts as failing,
-// because its tests use something this branch adds. Changed test data proves
-// the change too, when an existing test of its package fails on main with it.
+// because its tests use something this branch adds. Changed test data or a
+// changed table of cases proves the change too, when an existing test of its
+// package fails on main with it.
 func (a *app) proofCheck([]string) error {
 	files, err := a.changedFiles()
 	if err != nil {
@@ -64,6 +65,11 @@ func (a *app) proofCheck([]string) error {
 				byDir[k.dir] = append(byDir[k.dir], k.name)
 			}
 		}
+		for _, f := range files {
+			if dir := path.Dir(f); strings.HasSuffix(f, "_test.go") && byDir[dir] == nil {
+				dataDirs[dir] = true // no test function changed, so a table or a helper did
+			}
+		}
 		if err := overlayTests(a, base, files); err != nil {
 			return err
 		}
@@ -93,7 +99,18 @@ func (a *app) proveAll(base *app, byDir map[string][]string) (bool, error) {
 		names := byDir[dir]
 		slices.Sort(names)
 		args := []string{"-run", "^(" + strings.Join(names, "|") + ")$", "./" + dir}
-		onBase, baseErr := base.goTest("proof-base", args...)
+		onBase, err := base.goTest("proof-base", args...)
+		if err != nil && onBase.crashed && len(names) > 1 {
+			// A panic ends the whole binary, which says nothing about the other
+			// tests in it, so each gets its own run.
+			onBase = testRun{}
+			for _, n := range names {
+				one, _ := base.goTest("proof-base", "-run", "^"+n+"$", "./"+dir) // a failure is the point
+				onBase.passed = append(onBase.passed, one.passed...)
+				onBase.failed = append(onBase.failed, one.failed...)
+				onBase.skipped = append(onBase.skipped, one.skipped...)
+			}
+		}
 		onHead, err := a.goTest("proof-head", args...)
 		if err != nil {
 			return false, fmt.Errorf("the new tests fail on this branch: %w", err)
@@ -111,7 +128,7 @@ func (a *app) proveAll(base *app, byDir map[string][]string) (bool, error) {
 				bad = append(bad, dir+"."+n+" is skipped on main")
 			case has(onBase.failed):
 				a.printf("  proven %s.%s: fails on main, passes here\n", dir, n)
-			case baseErr != nil && onBase.buildFailed:
+			case onBase.buildFailed:
 				a.printf("  proven %s.%s: doesn't compile on main, passes here\n", dir, n)
 			default:
 				bad = append(bad, dir+"."+n+" did not run on main")
@@ -132,7 +149,7 @@ func (a *app) dataProves(base *app, dir string) (bool, error) {
 		return false, nil // no news: the data alone changed nothing on main
 	}
 	for _, t := range onBase.failed {
-		a.printf("  proven %s: fails on main with this branch's test data\n", t)
+		a.printf("  proven %s: fails on main with this branch's test files\n", t)
 	}
 	return len(onBase.failed) > 0, nil
 }
@@ -241,7 +258,7 @@ func testFuncsIn(root string, dirs map[string]bool) (map[testKey]string, error) 
 // base tree, deletions included.
 func overlayTests(a, base *app, files []string) error {
 	for _, file := range files {
-		if !isTestSupport(file) {
+		if !isTest(file) {
 			continue
 		}
 		dst := filepath.Join(base.dir, file)

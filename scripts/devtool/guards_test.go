@@ -96,7 +96,52 @@ func TestW012_A(t *testing.T) {
 }
 func TestW012_B(t *testing.T) {}
 `})
-	wantErr(t, s.proofCheck(nil), "a.TestW012_B did not run on main")
+	wantErr(t, s.proofCheck(nil), "a.TestW012_B already passes on main")
+
+	s.commit("paused when the binary dies", map[string]string{"a/two_test.go": strings.Replace(
+		s.must("show", "HEAD:a/two_test.go"), "_B(t *testing.T) {}", "_B(t *testing.T) { t.Parallel() }", 1)})
+	wantErr(t, s.proofCheck(nil), "a.TestW012_B already passes on main")
+}
+
+func TestTwoPanicsOnMainAreBothProof(t *testing.T) {
+	s := onBranch(t, "")
+	body := "(t *testing.T) {\n\tif Two() != 2 {\n\t\tpanic(\"wrong\")\n\t}\n}\n"
+	s.commit("fix", map[string]string{"a/two.go": fixTwo["a/two.go"],
+		"a/two_test.go": "package a\n\nimport \"testing\"\n\nfunc TestW012_A" + body + "\nfunc TestW012_B" + body})
+	if err := s.proofCheck(nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNewCaseInASharedTableIsProof(t *testing.T) {
+	s := newScratch(t)
+	table := func(cases string) string {
+		return "package c\n\nimport \"testing\"\n\nvar cases = map[string]bool{" + cases + "}\n\nfunc TestOK(t *testing.T) {\n" +
+			"\tfor in, want := range cases {\n\t\tif OK(in) != want {\n\t\t\tt.Error(in)\n\t\t}\n\t}\n}\n"
+	}
+	s.commit("c", map[string]string{"c/c.go": "package c\n\nfunc OK(s string) bool { return s != \"\" }\n", "c/c_test.go": table(`"": false`)})
+	s.must("push", "--quiet", "origin", "main")
+	s.must("switch", "--quiet", "-c", "w-012-c")
+	stricter := "package c\n\nfunc OK(s string) bool { return s != \"\" && s != \"x\" }\n"
+	s.commit("no real case", map[string]string{"c/c.go": stricter, "c/c_test.go": table(`"": false, "y": true`)})
+	wantErr(t, s.proofCheck(nil), "fails on main")
+	s.commit("a real one", map[string]string{"c/c_test.go": table(`"": false, "x": false`)})
+	if err := s.proofCheck(nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSharedTestHelpers(t *testing.T) {
+	s := onBranch(t, "")
+	s.commit("helper", map[string]string{"internal/testutil/eq.go": "package testutil\n\nfunc Eq(a, b int) bool { return a == b }\n"})
+	if err := s.proofCheck(nil); err != nil {
+		t.Errorf("a helper needs no proof: %v", err)
+	}
+	if err := s.diffCoverage(nil); err != nil {
+		t.Errorf("a helper needs no coverage: %v", err)
+	}
+	s.commit("ship it", map[string]string{"a/use.go": "package a\n\nimport \"example.invalid/r/internal/testutil\"\n\nvar _ = testutil.Eq\n"})
+	wantErr(t, s.ratchet(nil), "boundary_violations rose", "a/use.go")
 }
 
 func TestChangedTestDataIsProof(t *testing.T) {
@@ -166,7 +211,8 @@ func TestSimCheck(t *testing.T) {
 	// this very file.
 	real := strings.NewReplacer("@", ":", "~", ".").Replace
 	ok := "endpoint:\n  address: \"faultbox:1502\"\npoints:\n  - {source: {table: input, address: 100}}\n"
-	s.commit("demo", map[string]string{"configs/demo/ahu.yaml": ok, "docs/x.md": real("10~0~0~7@502")})
+	s.commit("demo", map[string]string{"configs/demo/ahu.yaml": ok, "docs/x.md": real("10~0~0~7@502"),
+		"configs/demo/ok.yaml": "at: 12:30:45\nmac: 00:1b:44:11:3a:b7\nv6: \"[::1]:502\"\ndoc: 2001:db8::7\n"})
 	if err := s.simCheck(nil); err != nil {
 		t.Fatal(err)
 	}
@@ -179,6 +225,9 @@ func TestSimCheck(t *testing.T) {
 		"configs/demo/under.yaml": "endpoint: {address: plant_gw@502}\n",
 		"configs/demo/json.yaml":  "\"address\": \"plant@5020\"\n",
 		"configs/demo/v6.yaml":    "host: \"[fd00@@5]\"\n",
+		"configs/demo/v6b.yaml":   "host: fd00@@5\n",
+		"b/v6_test.go":            "package b\n\nvar ip = \"fe80@@1@2\"\n",
+		"b/struct_test.go":        "package b\n\nvar e = E{Address: \"plc-7~lan@5020\"}\n",
 		"b/join_test.go":          "package b\n\nvar host, port = \"10~1~2~3\", \"502\"\n",
 		"internal/testutil/x.go":  "package testutil\n\nconst a = \"10~1~2~3@5020\"\n",
 	} {

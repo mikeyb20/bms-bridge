@@ -36,14 +36,14 @@ flowchart LR
 | `merge <PR>` | The PR's checks, tier and approval | Merges and deletes the branch | Refuses, and says what is missing |
 | `wt-new`, `wt-done`, `wt-prune` | An ID | A separate folder per item | Never removes a worktree that is dirty or whose PR isn't merged |
 
-The guards, each of which can be run by its own name:
+The guards, all run by `scripts/dev guards`:
 
 | Guard | Question it asks | How it is fooled less easily |
 | --- | --- | --- |
 | `fence-check` | Did the change stay inside its list of files? | Uncommitted files count too |
 | `sim-check` | Does any test, config or script name a host that isn't a simulator? | Any written-out IP address outside loopback and the documentation ranges fails |
 | `ratchet` | Are there more duplicates, long functions, skipped tests or untracked TODOs, or fewer tests, than on main? | Main is measured each time, so there is no limits file to edit |
-| `proof-check` | Do the new tests fail on main and pass here? | A crash on main isn't a failure of the test, so it doesn't count |
+| `proof-check` | Do the new tests fail on main and pass here? | If one test crashes on main, the others are run again one by one, so the crash can't vouch for them |
 | `diff-coverage` | Do tests run at least 80% of the changed lines? | Lines that only pass an error on are left out of the count, so nobody writes tests for them |
 
 When a guard can't apply, the fence says so in the open: `waive: proof - reason`, and the same for `coverage` or `ratchet`. A waiver always makes the change T2, so Michael sees it.
