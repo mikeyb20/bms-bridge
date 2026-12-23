@@ -134,7 +134,7 @@ Two dedup layers, lifecycle, recurrence, PM context, problem codes, events. ([de
 
 ### F-16 · Site time and clock drift · Must
 ([design/15](design/15-site-operations.md) S7)
-- **AC-38** Given a CMMS clock 2 min ahead, then `/status` shows a clock warning and a `clock_skew` event is logged; at 10 min, a `clock_skew` WO opens.
+- **AC-38** Given a 2 min clock offset between bridge and CMMS (injected by webhook-tap, D-40), then `/status` shows a clock warning and a `clock_skew` event is logged; at 10 min, the CMMS rejects the bridge's requests as out of window and itself opens 1 `clock_skew` WO per site for that bridge, and the bridge shows clock state `skew` with `/healthz` degraded (D-39).
 - **AC-39** Given `timezone: America/Toronto`, then `/status` devices carry the zone, and console times show local time with the zone abbreviation (Playwright check).
 
 ### F-17 · `bridge validate` · Must

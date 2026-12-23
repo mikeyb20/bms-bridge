@@ -13,7 +13,7 @@ The bridge has no fault mode, flag or env var. Faults are applied outside it, at
 | Network | `faultbox` TCP proxy, bridge ↔ devices | Yes | Link drop, latency, timeouts |
 | Device | Simulator hooks | Yes | Byte-order swap, chatter, exceptions, frozen values |
 | Transport | `webhook-tap`, bridge ↔ CMMS | Yes (replay only) | Duplicate delivery, CMMS outage, 429 |
-| Clock | Sim / container clock offset | No, interface only | Clock skew |
+| Clock | Sim / container clock offset; in v1, webhook-tap time-shift between bridge and CMMS (D-40) | No, interface only | Clock skew |
 
 ```go
 type Fault interface {

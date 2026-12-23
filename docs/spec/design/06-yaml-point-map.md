@@ -55,7 +55,7 @@ alarms:
     suppressed_by: [freeze_trip]
 ```
 
-Enum points carry `states:` (for example `{0: idle, 1: up, 2: down}`), so the CMMS and `/status` show words (T8). `raw_min`/`raw_max` are available for 4–20 mA-style ranges.
+Enum points carry `states:` (for example `{0: idle, 1: up, 2: down}`), so the CMMS and `/status` show words (T8). `raw_min`/`raw_max` scale a raw count linearly onto `range` (4–20 mA style): `raw_min` maps to `range.min`, `raw_max` to `range.max`. They replace `scale`/`offset` for that point (D-41). A raw value more than `raw_tolerance_pct` of the raw span (default 2.5 % [ASSUMED]) outside `raw_min`…`raw_max` sets quality `bad`, not `decode_suspect`: in the field that is an open loop, shorted loop or failed transmitter, and the RUNBOOK sends the tech to the wiring and the sensor. `decode_suspect` stays for decoding faults caught by the engineering-unit `range` and monotonic checks (word order, wrong scale). Point alarms on a `bad` point are held and the device raises `data_quality`, as for any bad-quality point.
 
 Optional `link_health:` (rev 4.3, S3) names a point the gateway provides to prove its link to the controller; see [15-site-operations.md](15-site-operations.md). Rules take an optional `shelvable:` (default true; S5).
 

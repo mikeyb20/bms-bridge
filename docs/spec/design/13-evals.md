@@ -63,7 +63,7 @@ Faults alone don't catch leaks. v1 evals also prove that normal operation is qui
 | Never-reachable device (rev 4.3) | Device down before bridge start: `comm_loss` within 3 poll cycles | S2 |
 | Shelve (rev 4.3) | Shelved AHU with freeze trip and fan fail: 0 WOs, 2 shelve events; shelved elevator with entrapment: 1 WO; shelve expires: alarms resume after on-delay; restart ends the shelve | S5 |
 | Event-only (rev 4.3) | Fire service Phase I: 0 WOs, 1 event in `/api/v1/events` | S6 |
-| Clock drift (rev 4.3) | CMMS clock offset by 2 min: warning and `clock_skew` event; by 10 min: `clock_skew` WO | S7 |
+| Clock drift (rev 4.3) | Apparent offset of 2 min: warning and `clock_skew` event; of 10 min: `clock_skew` WO opened by the CMMS. The offset is injected by webhook-tap as a time-shift lens (re-signs X-Timestamp shifted back, shifts `server_time` forward); neither cmms-mock nor the bridge has a clock setting (D-40) | S7, D-39 |
 | Pre-flight (rev 4.3) | `bridge validate` exits 0 on the eval site files and non-zero on each seeded broken file (bad address, unknown point in a rule, shared address with different endpoint ids) | S9 |
 | Condition vectors (rev 4.3) | Every row of `contracts/condition-vectors.json` gives the expected result through the bridge | Decision 27 |
 
