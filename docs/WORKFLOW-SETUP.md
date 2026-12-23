@@ -33,7 +33,8 @@ Go service (stdlib first, no cgo), two binaries (`bridge`, `cmms-mock`), SQLite 
 |---|---|
 | Plan and visibility | Public, so rulesets, hosted Actions runners and secret scanning are free. No ruleset today, deferred by D-44 |
 | Cloud session can | Push branches, open PRs, read check runs |
-| Cloud session can't | Read branch protection or Actions settings (403), pull the eval lab image (network), so `test-slow` runs in CI or on a PC with Docker |
+| Cloud session can't | Re-run a failed CI job, read branch protection or Actions settings (403), pull the eval lab image (network), so `test-slow` runs in CI or on a PC with Docker |
+| `pull_request_target` workflows | Blocked by default on public repos [since 2026-12-02](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target), so the skill's risk-tier trigger can't be used; PR 2 computes the tier from main's rules another way |
 | Michael does | "Automatically delete head branches" on; delete the 6 old branches; merge PR 1 and PR 2 |
 
 ## Checks run in PR 1
