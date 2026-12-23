@@ -15,7 +15,8 @@ flowchart LR
   F --> C[change]
   C --> V[verify W-013<br/>+ fence-check]
   V --> PR[Pull request]
-  PR --> E[CI and the evals]
+  PR --> E[ci, evals, risk-tier]
+  E --> M[merge script]
 ```
 
 ## How it interacts
@@ -29,7 +30,30 @@ flowchart LR
 | `test-slow` | `docker-compose.yml` | The demo stack up against the simulators, probed, then removed | Container logs; the stack is still removed |
 | `verify <ID>` | Tests named after the ID | Which ones passed | **Zero matching tests is a failure**, and so is a skipped one |
 | `fence-check` | `.fences/<ID>` and the branch's diff | Nothing if inside | Lists every file outside the fence, committed or not. A branch that changes code but names no item fails too |
+| `guards` | The branch and the commit it started from | One result per guard, listed below | Any guard that fails |
+| `ci` | The checkout | `test`, then `guards`; what the CI workflow runs | Non-zero exit |
+| `risk-tier <PR>` | The PR's files, `.github/sensitive-paths` on main | T0 to T3 and the reasons | Fails while a T2 or T3 change has no valid `michael-ok` |
+| `merge <PR>` | The PR's checks, tier and approval | Merges and deletes the branch | Refuses, and says what is missing |
 | `wt-new`, `wt-done`, `wt-prune` | An ID | A separate folder per item | Never removes a worktree that is dirty or whose PR isn't merged |
+
+The guards, each of which can be run by its own name:
+
+| Guard | Question it asks | How it is fooled less easily |
+| --- | --- | --- |
+| `fence-check` | Did the change stay inside its list of files? | Uncommitted files count too |
+| `sim-check` | Does any test, config or script name a host that isn't a simulator? | Any written-out IP address outside loopback and the documentation ranges fails |
+| `ratchet` | Are there more duplicates, long functions, skipped tests or untracked TODOs, or fewer tests, than on main? | Main is measured each time, so there is no limits file to edit |
+| `proof-check` | Do the new tests fail on main and pass here? | A crash on main isn't a failure of the test, so it doesn't count |
+| `diff-coverage` | Do tests run at least 80% of the changed lines? | Lines that only pass an error on are left out of the count, so nobody writes tests for them |
+
+When a guard can't apply, the fence says so in the open: `waive: proof - reason`, and the same for `coverage` or `ratchet`. A waiver always makes the change T2, so Michael sees it.
+
+| Tier | What | Who merges |
+| --- | --- | --- |
+| T0 | Documentation only | Claude, once the checks are green |
+| T1 | One item, up to 3 code files in one package, no sensitive path | Claude, once the checks are green |
+| T2 | A sensitive path, size M, a waiver, or a missing or unreadable fence | After Michael adds `michael-ok` |
+| T3 | Dependencies, toolchain, images | After Michael adds `michael-ok` |
 
 Nothing here talks to equipment. Unit tests use in-process fakes on the loopback address, and `test-slow` starts the eval lab's simulators.
 
@@ -49,12 +73,14 @@ Two ideas do most of the work:
 ## Limits
 
 - `verify` proves that tests with the right name pass. It can't tell whether they test the right thing; a reviewer does that.
+- GitHub's Merge button skips all of this until `main` has a ruleset (D-44). Merge with the script only ([ADR 0007](../adr/0007-merge-gate.md)).
+- `sim-check` reads text. An address put together while a test runs gets past it.
 - The fence is a list the author writes. It stops drift, not bad judgment.
 - `test-slow` uses fixed ports, so it can't run while the demo stack is up.
 
 ## How we'd improve it
 
-- Block a merge when these checks are red (the next setup step).
+- Add the ruleset, so GitHub refuses a red merge as well as the script.
 - Add `screen-check` with the console in M-10: compare what each screen shows with `/status`.
 
 ## Try it
@@ -71,3 +97,6 @@ scripts/dev verify W-999    # fails: no test carries that ID
 2. What does the race detector find that a normal test run doesn't, and why isn't it in `test-fast`?
 3. Why can't git alone tell you that a squash-merged branch is safe to delete?
 4. What does a fence protect against that code review doesn't?
+5. Why does the merge script read the sensitive paths from `main` and not from the pull request?
+6. Two diffs have identical text. Why can they still be different changes?
+7. Why is a test that already passes on `main` not proof of a fix?

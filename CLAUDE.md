@@ -21,6 +21,9 @@ The account skills write `just <name>`; here each one is `scripts/dev <name>` (n
 | `just test-slow` | `scripts/dev test-slow` | Demo stack in Docker, simulators only |
 | `just verify <ID>` | `scripts/dev verify <ID>` | Name a test after its ID without the dash: `TestW012_…`, `TestAC04…` |
 | `just fence-check` | `scripts/dev fence-check` | `.fences/<ID>`: a `size:` line, then one path or narrow glob per line |
+| `just ci` | `scripts/dev ci` | `test`, then every guard: fence, simulators only, ratchet, proof, diff coverage |
+| `just risk-tier <PR>` | `scripts/dev risk-tier <PR>` | T0 to T3 and why |
+| `just merge <PR>` | `scripts/dev merge <PR>` | The only way to merge; `--rebase` for a small batch |
 | `just wt-new`, `wt-done`, `wt-prune` | `scripts/dev wt-new <ID>` and so on | Local sessions only |
 | `just screen-check` | not yet | Arrives with the console (W-006, M-10) |
 
@@ -36,6 +39,8 @@ The account skills write `just <name>`; here each one is `scripts/dev <name>` (n
 - Review every code diff before the PR: `/code-review medium` for XS and S, the review skill for M.
 - Worktrees only via `scripts/dev wt-new` / `wt-done`. Output only in `.out/`.
 - Never without my OK: deploys, data migrations, publishing, dependency or toolchain changes.
+- Merge only with `scripts/dev merge <PR>`, never GitHub's Merge button. T0 (docs) and T1 (routine) merge once checks are green; T2 and T3 wait for my `michael-ok` label. Claude never adds or removes that label.
+- T2 is anything in `.github/sensitive-paths`, size M, or a waiver in the fence (`waive: proof|coverage|ratchet - reason`); T3 is dependencies, toolchain and images. Why: [ADR 0007](docs/adr/0007-merge-gate.md).
 - Things found mid-task go in the PR's For Backlog section, never fixed in passing.
 - End: one docs-only close-out PR per round: merged items to Done, `NEXT.md` Handoff (done / half-done / next).
 - `docs/spec` is the master copy of the spec (D-42). It changes only through a new D-ID in `docs/spec/decisions.md`.

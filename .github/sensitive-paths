@@ -3,7 +3,8 @@
 # A path may end in /** for "everything below", or start with **/ for "a file of
 # this name in any folder". The gate always reads this file
 # from main, so a PR can't loosen the rules it is judged by.
-# Approved by Michael on 2026-12-22 (docs/WORKFLOW-SETUP.md).
+# Michael approved the list on 2026-12-22. Lines marked "added" came later, from
+# the review of this gate, and are his to strike (docs/WORKFLOW-SETUP.md).
 
 # Protocol code, and the only place that could ever write to a device.
 T2 internal/driver/**
@@ -20,12 +21,13 @@ T2 internal/family/**
 # Point maps and configuration.
 T2 internal/config/**
 T2 configs/**
-# The two programs: config loading, secrets and driver wiring at start-up, and
+# Added: the two programs, with config loading, secrets and driver wiring at start-up, and
 # deps_test.go, which keeps libraries that can write to a device out of them.
 T2 cmd/**
 
 # Work-order database.
 T2 cmms/store/**
+# Added.
 T2 internal/store/**
 
 # Contracts.
@@ -39,6 +41,7 @@ T2 cmms/api/**
 T2 .github/**
 T2 .evals-version
 T2 scripts/**
+# Added: agent settings, rules files in any folder, diff settings, the demo stack.
 T2 .claude/**
 T2 .mcp.json
 T2 **/CLAUDE.md
@@ -47,10 +50,10 @@ T2 **/.gitattributes
 T2 **/docker-compose*
 T2 **/compose*
 
-# The spec is the source of truth.
+# Added: the spec is the source of truth.
 T2 docs/spec/**
 
-# Dependencies and toolchain.
+# Dependencies and toolchain. Added: the go.work, vendor and nested go.mod lines.
 T3 **/go.mod
 T3 **/go.sum
 T3 **/go.work

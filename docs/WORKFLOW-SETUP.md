@@ -8,7 +8,10 @@
 1. `NEXT.md` holds every item in order. The top Queue row is next.
 2. `scripts/dev <command>` runs each step; [CLAUDE.md](../CLAUDE.md) lists the commands and the session rules, and [docs/learn/dev-workflow.md](learn/dev-workflow.md) explains them.
 3. Each item: a branch `w-<number>-<name>`, a fence in `.fences/<ID>`, a failing test named after the ID, the change, then `scripts/dev verify <ID>`.
-4. Milestones come from [docs/spec/04-build-plan.md](spec/04-build-plan.md). The spec's master copy is `docs/spec/` (D-42).
+4. The pull request gets three checks: `ci` (tests and guards), `evals / bms-bridge evals`, and `risk-tier`.
+5. `scripts/dev merge <PR>` merges it. Documentation and routine changes go in once green. Anything on a path in [.github/sensitive-paths](../.github/sensitive-paths), size M, or a dependency waits for Michael to add the `michael-ok` label.
+6. **Never press GitHub's Merge button** once PR 2 is in: it skips every check. PR 2 itself is the one exception.
+7. Milestones come from [docs/spec/04-build-plan.md](spec/04-build-plan.md). The spec's master copy is `docs/spec/` (D-42).
 
 ## Phases
 | Step | State | Where |
@@ -23,7 +26,17 @@
 | P1 Commands | done | PR 1 |
 | P2 Test tiers | done: `test-fast`, `test`, `test-slow` | PR 1 |
 | P6 Working loop | done except the pipeline run, which needs P4 | PR 1 |
-| P4 Guards | in progress | PR 2 |
+| P4.1 Runner | skipped: GitHub-hosted (D-43) | – |
+| P4.2 `ci` checks: tests, proof, coverage, fence, ratchet, simulators only | done | PR 2 |
+| P4.3 Risk tiers and sensitive paths | done; the label carrying over is tested against a fake GitHub and still has to be seen live on the first T2 PR | PR 2 |
+| P4.4 `merge` script | done | PR 2 |
+| P4.5 `ci` posted by hand | skipped (D-43) | – |
+| P4.6 First merge by hand | open: Michael merges PR 2 | PR 2 |
+| P4.7 Debt ratchet | done | PR 2 |
+| P4.8 PR template | done | PR 2 |
+| P4.9 Permissions in `.claude/settings.json` | done; applies on the PC once the folder is trusted | PR 2 |
+| P4.10 Secret scanning | GitHub's own, which covers public repos; no job of ours. Push protection is Michael's to check in settings | – |
+| P4 demo PRs, one real item | open: after PR 2 | – |
 
 ## Stack
 Go service (stdlib first, no cgo), two binaries (`bridge`, `cmms-mock`), SQLite through a pure-Go driver, Docker Compose demo, GitHub Actions, evals in a separate public repo. Public repository, no deploy target.
@@ -49,6 +62,9 @@ Go service (stdlib first, no cgo), two binaries (`bridge`, `cmms-mock`), SQLite 
 | `wt-new`, `wt-done`, `wt-prune` | Create a worktree; refuse to remove it before its PR is merged |
 
 `/code-review medium` found 7 problems in the commands before the PR opened, all fixed with tests: the fence ignored uncommitted files, a crashed test binary hid its reason, `verify` accepted a neighbour's ID and skipped tests, `wt-done` broke when run from the worktree it removes, Ctrl-C left the demo stack up, and code branches without an item skipped the fence.
+
+## Review of the guards
+A fresh context reviewed PR 2 before it opened and called it not ready: 11 ways past the gate and 2 refusals of good changes. All are fixed, each with a test. The worst: an approved edit could be moved to a different alarm without a new approval; a check from another pull request counted; and `go.work`, `vendor/` or `compose.yaml` could change what is built without Michael seeing it.
 
 ## Baseline and metrics
 Measured 2026-12-22 in the cloud session (4 cores).
@@ -90,4 +106,10 @@ No installs on Michael's PC, no changes to bms-bridge-evals or the evals pin, si
 - `wt-done` and `wt-prune` remove a worktree only when a merged PR contains its last commit. The skill also allows "remote branch gone", which can't tell a merged branch from one that was never pushed.
 - `fence-check` fails on a branch that changes code but names no W item, except `setup-*` and `gate-*` branches. Cloud branches may put `claude/` in front.
 - Fences carry a `size:` line, so the size cap is checked rather than assumed.
+- The debt ratchet compares the branch with main, measured each time, instead of a committed limits file. There is no number to edit.
+- The tier is shown in the `risk-tier` check, not as a label, so that check needs no write access.
+- Diff coverage leaves out lines that only return an error, and needs 80% of the rest.
+- The evals run on documentation PRs too, as today.
+- Pushing the images is retried up to 3 times; GitHub's registry failed twice on PR 1. The evals are never retried.
+- Added to the sensitive paths after the review, for Michael to strike if he disagrees: `cmd/**`, `internal/store/**`, `.claude/**`, `.mcp.json`, `CLAUDE.md` and `AGENTS.md` and `.gitattributes` in any folder, compose files, `docs/spec/**`, `go.work`, `vendor/**`, and `go.mod` and `go.sum` in any folder.
 - Start plan items 1, 2, 3, 6 and 8 are recorded as D-42 to D-45 in `docs/spec/decisions.md`.
