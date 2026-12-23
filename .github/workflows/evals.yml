@@ -3,7 +3,7 @@
 # The check "evals / bms-bridge evals" is the required check on main.
 #
 # Owned by Michael (CODEOWNERS). The pin must match .evals-version; ci.yml
-# checks that. Pinned by commit until evals v0.0.1 is tagged.
+# checks that.
 name: evals
 
 on:
@@ -55,12 +55,22 @@ jobs:
                   --label "org.opencontainers.image.licenses=MIT")
           docker build --target bridge    --build-arg VERSION="sha-${SHA::12}" "${labels[@]}" -t "$BRIDGE" .
           docker build --target cmms-mock --build-arg VERSION="sha-${SHA::12}" "${labels[@]}" -t "$CMMS" .
-          docker push "$BRIDGE"
-          docker push "$CMMS"
+          # GHCR sometimes answers "unknown blob" to a good upload, so the
+          # upload is tried three times. Only the upload: the evals never are.
+          push() {
+            for try in 1 2 3; do
+              docker push "$1" && return 0
+              echo "::warning::push of $1 failed (try $try of 3)"
+              sleep $((try * 10))
+            done
+            return 1
+          }
+          push "$BRIDGE"
+          push "$CMMS"
           if [ "$ON_MAIN" = true ]; then
             for img in "$BRIDGE" "$CMMS"; do
               docker tag "$img" "${img%:*}:main"
-              docker push "${img%:*}:main"
+              push "${img%:*}:main"
             done
           fi
 

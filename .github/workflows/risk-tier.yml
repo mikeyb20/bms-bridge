@@ -1,0 +1,45 @@
+# Shows a pull request's risk tier, and fails while a T2 or T3 change still
+# needs Michael's michael-ok label. The code and the rules come from main, never
+# from the pull request, so nothing the PR contains is executed here.
+#
+# This check is the visible signal. The gate is `scripts/dev merge`, which works
+# the tier out again itself, because a PR could edit this file. (The event that
+# would prevent that, pull_request_target, is blocked by default on public
+# repositories since 2026-12-02.)
+name: risk-tier
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  actions: read
+
+concurrency:
+  group: risk-tier-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  risk-tier:
+    name: risk-tier
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Work out the tier from the diff
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -o pipefail
+          scripts/dev risk-tier "$PR" | tee -a "$GITHUB_STEP_SUMMARY"

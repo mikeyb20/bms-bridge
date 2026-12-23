@@ -1,0 +1,45 @@
+# Files whose change needs Michael's michael-ok label before it can merge.
+# One rule per line: T2 (needs Michael) or T3 (ship or danger), then a path.
+# A path may end in /** for "everything below". The gate always reads this file
+# from main, so a PR can't loosen the rules it is judged by.
+# Approved by Michael on 2026-12-22 (docs/WORKFLOW-SETUP.md).
+
+# Protocol code, and the only place that could ever write to a device.
+T2 internal/driver/**
+T2 internal/planner/**
+T2 internal/poller/**
+T2 internal/decode/**
+T2 cmd/bridge/deps_test.go
+
+# Alarm logic (M-07, M-08 and M-12 create these folders).
+T2 internal/alarm/**
+T2 internal/condition/**
+T2 internal/notify/**
+T2 internal/family/**
+
+# Point maps and configuration.
+T2 internal/config/**
+T2 configs/**
+
+# Work-order database.
+T2 cmms/store/**
+
+# Contracts.
+T2 internal/contract/**
+
+# Sign-in and signature checks.
+T2 internal/statusapi/**
+T2 cmms/api/**
+
+# The gate itself and the rules agents follow.
+T2 .github/**
+T2 .evals-version
+T2 scripts/**
+T2 .claude/settings.json
+T2 CLAUDE.md
+T2 docker-compose.yml
+
+# Dependencies and toolchain.
+T3 go.mod
+T3 go.sum
+T3 Dockerfile

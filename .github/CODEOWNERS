@@ -2,4 +2,6 @@
 # With "Require review from Code Owners" on main, changes here need his review.
 /.github/                     @mikeyb20
 /.evals-version               @mikeyb20
-/scripts/check-evals-pin.sh   @mikeyb20
+/scripts/                     @mikeyb20
+/.claude/settings.json        @mikeyb20
+/CLAUDE.md                    @mikeyb20

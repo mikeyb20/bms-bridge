@@ -1,0 +1,46 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(scripts/dev help)",
+      "Bash(scripts/dev preflight)",
+      "Bash(scripts/dev build)",
+      "Bash(scripts/dev test-fast)",
+      "Bash(scripts/dev test)",
+      "Bash(scripts/dev verify *)",
+      "Bash(scripts/dev fence-check *)",
+      "Bash(scripts/dev guards)",
+      "Bash(scripts/dev ci)",
+      "Bash(scripts/dev risk-tier *)",
+      "Bash(scripts/dev wt-new *)",
+      "Bash(scripts/dev merge *)"
+    ],
+    "deny": [
+      "Bash(git push --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * --force*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)",
+      "Bash(git push --tags*)",
+      "Bash(git push * --tags*)",
+      "Bash(git reset --hard*)",
+      "Bash(git reset * --hard*)",
+      "Bash(git clean *)",
+      "Bash(rm -rf /*)",
+      "Bash(rm -rf ~*)",
+      "Bash(rm -rf $HOME*)",
+      "Bash(rm -rf ..*)",
+      "Bash(rm -rf .)",
+      "Bash(rm -rf .git*)",
+      "Bash(rm -r /*)",
+      "Bash(rm -r ~*)",
+      "Bash(rm -r ..*)",
+      "Bash(rm -fr *)",
+      "Bash(gh *michael-ok*)",
+      "Bash(curl *michael-ok*)",
+      "Bash(gh pr merge *)",
+      "Bash(gh api */pulls/*/merge*)",
+      "Bash(gh release *)",
+      "Bash(docker push *)"
+    ]
+  }
+}
