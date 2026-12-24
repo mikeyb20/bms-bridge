@@ -95,7 +95,7 @@ Finish with: a PR whose description lists each AC ID and how it was checked; upd
 ```text
 Milestone M-04 (Walking skeleton). Repo: bms-bridge.
 Read: design/02, design/06, design/15 S9.
-Goal: Implement `internal/driver/modbus` (read FC 01–04 only, no write code anywhere) using the library chosen in ADR 0002 (Q-04); one Session per endpoint with max_conns, min_request_gap, timeout. Implement `internal/planner` (merge by table up to `Limits()` and `max_gap`). Implement `internal/config`: load a directory of YAML, validate against `contracts/device-map.schema.json`, build typed maps. Implement `bridge validate <dir>`: same loader, prints per-endpoint devices, points, request count and largest request, exits non-zero on any error, opens no sockets.
+Goal: Implement `internal/driver/modbus` (read FC 01–04 only, no write code anywhere) as our own read-only client per ADR 0002 (D-38); one Session per endpoint with max_conns, min_request_gap, timeout. Implement `internal/planner` (merge by table up to `Limits()` and `max_gap`). Implement `internal/config`: load a directory of YAML, validate against `contracts/device-map.schema.json`, build typed maps. Implement `bridge validate <dir>`: same loader, prints per-endpoint devices, points, request count and largest request, exits non-zero on any error, opens no sockets.
 ACs: AC-02 (bridge side), AC-03, AC-04, AC-06, AC-40 (bridge side)
 Done when: `go test ./...` green incl. AC-03/AC-04 tables; `bridge validate configs/demo` exits 0; three broken fixtures exit non-zero naming file and field.
 Depends on: M-02, Q-04 (confirm it is merged before starting).
@@ -354,4 +354,4 @@ Finish with: a PR whose description lists each AC ID and how it was checked; upd
 
 - [x] Every Must feature is covered by a milestone (incl. F-24 → M-24)
 - [x] M-01 prompt is runnable once scaffold is approved
-- [ ] Q-04 (Modbus library ADR) answered before M-04
+- [x] Q-04 answered: ADR 0002 (D-38)

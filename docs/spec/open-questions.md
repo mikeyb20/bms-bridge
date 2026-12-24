@@ -7,7 +7,7 @@ bms-bridge · Open questions · Updated 2026-12-03 · Owner: Michael
 | Q-01 | Signal metric: how many applications should the project be attached to? | 10 | — | Closed (D-29) |
 | Q-02 | Kill criteria | Answered 2026-12-03 ([D-31](decisions.md)) | — | Closed |
 | Q-03 | Target employer type | Integrators ([D-31](decisions.md)) | — | Closed |
-| Q-04 | Modbus client: write our own or use an existing Go library? Candidates and licences [VERIFY] | ADR 0002 by the builder, reviewed by Michael | M-04 | Open |
+| Q-04 | Modbus client: write our own or use an existing Go library? | Own read-only client; simonvetter/modbus (MIT) as test-only peer | — | Closed (D-38) |
 | Q-05 | Condition engine: expr-lang/expr or cel-go behind `ConditionEngine` | ADR 0001 by the builder; licences [VERIFY] (believed MIT and Apache-2.0) | M-12 | Open |
 | Q-06 | Which CSA B44 clause covers emergency communication, and which edition TSSA enforces in Ontario? | Disclaimer cites no clause until verified | — (F-22 text only) | Open |
 | Q-07 | Confirm Modbus per-request limits (125 registers, 2000 coils) against the Modbus spec | Use them; AC-04 tests the configured value | — | Open [VERIFY] |

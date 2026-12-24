@@ -103,7 +103,7 @@ Fire service, emergency power, independent service too long, BACnet out-of-servi
 ## S7. Site time and clock drift
 
 - Each device map carries `timezone` (IANA, for example `America/Toronto`), defaulting to the bridge's `default_timezone`. Every timestamp on the wire stays UTC. The console, WO titles and notes show site local time with the zone abbreviation.
-- The CMMS returns its own time in every heartbeat response. The bridge records `clock_offset`. Above 30 s it shows a warning in `/status` and the console, and sends a `clock_skew` event. Above 5 min it opens a `clock_skew` WO, because event ordering and on-delays are no longer trustworthy. (Full clock faults stay on the v3 fault roadmap.)
+- The CMMS returns its own time in every heartbeat response. The bridge records `clock_offset`. Above 30 s it shows a warning in `/status` and the console, and sends a `clock_skew` event. Above 5 min the bridge can no longer deliver anything, because every signed request falls outside the CMMS's ±5 min window (D-39). So the CMMS acts itself: for a request whose HMAC is valid but whose `X-Timestamp` is out of window, it rejects the payload (replay protection still holds), returns 401 with `{"reason":"timestamp_out_of_window","server_time":...}`, and opens one `clock_skew` WO for that bridge (point `_bridge`) on each site the bridge last reported. The bridge, on that 401, marks its clock state `skew` and `/healthz` degraded. Requests with a bad signature never open anything. (Full clock faults stay on the v3 fault roadmap.)
 
 ## S8. Life-safety disclaimer
 

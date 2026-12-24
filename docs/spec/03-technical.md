@@ -54,7 +54,7 @@ Every Must feature maps to a component. Overview and scope context: [design/01](
 | Go, stdlib first | Static binary, cheap goroutine per device, easy cross-compile; common in infra tooling | Rust (slower to build for this scope), Python (packaging on locked-down sites) | [design/00](design/00-assumptions.md) A8 |
 | Compile-time plugin registry | Works with static binaries | Go `plugin` (.so): needs cgo, exact toolchain match | [design/02](design/02-architecture.md) |
 | SQLite via modernc.org/sqlite | No cgo, embedded, enough for a mock | Postgres (a server to run), cgo sqlite | [design/07](design/07-webhook-and-cmms.md) |
-| Modbus client library | **Open** — own client vs an existing Go library | — | [Q-04](open-questions.md), blocks M-04 |
+| Modbus client | Own read-only client, FC 01–04 only, so no write code exists in the binary (NF-01); simonvetter/modbus (MIT) only as a test peer | A full client library as a runtime dependency (it ships write functions) | [D-38](decisions.md), `bms-bridge/docs/adr/0002-modbus-client.md` |
 | Condition engine | Own syntax; expr-lang/expr or cel-go behind `ConditionEngine` | Any-library choice per site (drift) | [D-27](decisions.md), [Q-05](open-questions.md) |
 | Console: `html/template` + one JS file | No build step, server-rendered, fast on a phone | SPA framework (build chain, more to maintain) | [design/14](design/14-gui.md) |
 | Docker Compose | One command for demo, evals and new devs | Kubernetes (overkill) | [design/00](design/00-assumptions.md) |

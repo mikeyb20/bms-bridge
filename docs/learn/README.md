@@ -5,6 +5,7 @@ Each page follows the same template (design/12): What it is · Where it sits · 
 | Page | Covers | Status |
 | --- | --- | --- |
 | [containers-and-ci.md](containers-and-ci.md) | Images, compose, healthchecks, the eval gate | M-02 |
+| [dev-workflow.md](dev-workflow.md) | How a change gets from idea to main: commands, fences, proof | Workflow setup |
 | 00-tour.md | Whole system, one fault end to end | Planned (M-22) |
 | [modbus.md](modbus.md) | Registers, function codes, gateways, the read planner, `bridge validate` | M-04 |
 | [point-mapping.md](point-mapping.md) | Poller, decoder, PointStore, `/status` and `/metrics` | M-05 |
