@@ -37,9 +37,13 @@ func TestTier(t *testing.T) {
 		"docs on an item branch":   {change{files: []string{"docs/a.md"}, branch: "w-1-x"}, 0, "documentation"},
 		"fix with a shared helper": {change{files: []string{"a/x.go", "internal/testutil/eq.go"}, branch: "w-1-x", fence: okFence}, 1, "routine"},
 		"go in a test folder":      {change{files: []string{"a/testdata/x/x.go", "a/x.go"}, branch: "w-1-x", fence: okFence}, 2, "2 packages"},
-		"dependency":               {change{files: []string{"go.mod", "internal/driver/x.go"}, branch: "w-1-x"}, 3, "go.mod"},
-		"fence says M":             {change{files: []string{"a/x.go"}, branch: "w-1-x", fence: "size: M\na/x.go"}, 2, "size M"},
-		"waiver":                   {change{files: []string{"a/x.go"}, branch: "w-1-x", fence: "size: S\na/x.go\nwaive: proof - rename"}, 2, "waives the proof"},
+		"many lines":               {change{files: []string{"a/x.go"}, lines: map[string]int{"a/x.go": 201}, branch: "w-1-x", fence: okFence}, 2, "201 changed lines"},
+		"many lines of tests and docs": {change{files: []string{"a/x.go", "a/x_test.go", "docs/a.md"},
+			lines: map[string]int{"a/x.go": 200, "a/x_test.go": 900, "docs/a.md": 900}, branch: "w-1-x", fence: okFence}, 1, "routine"},
+		"an item's plan": {change{files: []string{"a/x.go", ".claude/plans/W-001.md"}, branch: "w-1-x", fence: okFence}, 1, "routine"},
+		"dependency":     {change{files: []string{"go.mod", "internal/driver/x.go"}, branch: "w-1-x"}, 3, "go.mod"},
+		"fence says M":   {change{files: []string{"a/x.go"}, branch: "w-1-x", fence: "size: M\na/x.go"}, 2, "size M"},
+		"waiver":         {change{files: []string{"a/x.go"}, branch: "w-1-x", fence: "size: S\na/x.go\nwaive: proof - rename"}, 2, "waives the proof"},
 	} {
 		tier, why := c.change.tier(rules)
 		if tier != c.tier || !strings.Contains(strings.Join(why, "; "), c.why) {
@@ -70,6 +74,7 @@ func TestSensitiveList(t *testing.T) {
 		"cmms/store/schema.sql": 2, "internal/contract/schemas/device-map.schema.json": 2,
 		"internal/statusapi/statusapi.go": 2, "cmms/api/api.go": 2,
 		".github/workflows/ci.yml": 2, ".evals-version": 2, "scripts/dev": 2, ".claude/settings.json": 2,
+		".claude/plans/W-012.md": 0, ".claude/plans/x/run.sh": 2,
 		".claude/skills/x/SKILL.md": 2, "CLAUDE.md": 2, "cmms/CLAUDE.md": 2, "AGENTS.md": 2,
 		"docker-compose.yml": 2, "compose.yaml": 2, "internal/config/.gitattributes": 2, "docs/spec/decisions.md": 2,
 		"go.mod": 3, "go.sum": 3, "go.work": 3, "cmd/bridge/go.mod": 3, "vendor/modules.txt": 3, "Dockerfile": 3, "Dockerfile.sim": 3, ".dockerignore": 3,
@@ -239,6 +244,16 @@ func (g *github) moveMain(body string) {
 	g.t.Helper()
 	g.commit("main moves", map[string]string{"internal/driver/d.go": body})
 	g.must("push", "--quiet", "origin", "main")
+}
+
+func TestLongChangeIsNotRoutine(t *testing.T) {
+	g := newGitHub(t)
+	g.push(map[string]string{"internal/driver/d.go": "package driver\n\nvar A = 1\n", "a/long.go": "package a\n" + strings.Repeat("\nvar _ = 1", 210) + "\n",
+		".gitattributes": "*.go binary\n", ".fences/W-012": "size: S\na/long.go\n"}, 1)
+	wantErr(t, g.riskTier([]string{"7"}), "T2 needs")
+	if !strings.Contains(g.log.String(), "changed lines of code") {
+		t.Errorf("the reason is missing:\n%s", g.log)
+	}
 }
 
 func TestApprovalCarriesOverOnlyForTheSameDiff(t *testing.T) {

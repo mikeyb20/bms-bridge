@@ -22,6 +22,14 @@ const sensitiveFile = ".github/sensitive-paths"
 // maxRoutineFiles is the size-S cap; more code files than this is size M.
 const maxRoutineFiles = 3
 
+// maxRoutineLines is the most added plus deleted lines of code, tests and docs
+// not counted, that go in without Michael.
+const maxRoutineLines = 200
+
+// planRE matches an item's plan. It guides one change and rules nothing, unlike
+// the rest of .claude/.
+var planRE = regexp.MustCompile(`^\.claude/plans/[\w-]+\.md$`)
+
 // rule is one line of .github/sensitive-paths: "T2 internal/driver/**".
 type rule struct {
 	tier int
@@ -57,6 +65,7 @@ func parseRules(text string) ([]rule, error) {
 // change is what a tier is worked out from: the diff, never the author's word.
 type change struct {
 	files  []string
+	lines  map[string]int // added plus deleted, by file
 	branch string
 	fence  string // text of the branch's fence file, if any
 }
@@ -72,8 +81,11 @@ func (c change) tier(rules []rule) (int, []string) {
 		}
 	}
 	packages := map[string]bool{}
-	var code int
+	var code, lines int
 	for _, f := range c.files {
+		if planRE.MatchString(f) {
+			continue
+		}
 		for _, r := range rules {
 			if matchGlob(r.glob, f) {
 				raise(r.tier, fmt.Sprintf("%s is on the sensitive list (T%d %s)", f, r.tier, r.glob))
@@ -85,6 +97,7 @@ func (c change) tier(rules []rule) (int, []string) {
 		raise(1, "")
 		if !isTest(f) {
 			code++
+			lines += c.lines[f]
 			packages[path.Dir(f)] = true
 		}
 	}
@@ -93,6 +106,9 @@ func (c change) tier(rules []rule) (int, []string) {
 	}
 	if code > maxRoutineFiles || len(packages) > 1 {
 		raise(2, fmt.Sprintf("size M: %d code files in %d packages", code, len(packages)))
+	}
+	if lines > maxRoutineLines {
+		raise(2, fmt.Sprintf("size M: %d changed lines of code (routine is at most %d)", lines, maxRoutineLines))
 	}
 	if f, err := parseFence(c.fence); err != nil {
 		if tier >= 1 && branchID(c.branch) != "" {
@@ -187,11 +203,10 @@ func (a *app) assess(slug string, p pull) (tier int, reasons []string, blocked s
 	if err != nil {
 		return 0, nil, "", err
 	}
-	out, err := output(a.dir, "git", "diff", "--name-only", "--no-renames", "-z", "origin/main..."+p.Head.SHA)
-	if err != nil {
+	c := change{branch: p.Head.Ref}
+	if c.files, c.lines, err = a.diffSize("origin/main..." + p.Head.SHA); err != nil {
 		return 0, nil, "", err
 	}
-	c := change{files: splitNUL(out), branch: p.Head.Ref}
 	if len(c.files) == 0 {
 		return 0, nil, "", errors.New("the PR changes nothing")
 	}
@@ -217,6 +232,30 @@ func (a *app) assess(slug string, p pull) (tier int, reasons []string, blocked s
 		return tier, reasons, fmt.Sprintf("the change is no longer the one Michael approved (at %.7s): it needs %s removed and added again", approved, okLabel), nil
 	}
 	return tier, append(reasons, fmt.Sprintf("Michael approved it at %.7s", approved)), "", nil
+}
+
+// diffSize lists the files a range changes and how many lines of each. --text
+// counts a file that .gitattributes or a stray byte would pass off as binary.
+func (a *app) diffSize(span string) ([]string, map[string]int, error) {
+	out, err := output(a.dir, "git", "diff", "--numstat", "--text", "--no-renames", "-z", span)
+	if err != nil {
+		return nil, nil, err
+	}
+	var files []string
+	lines := map[string]int{}
+	for _, entry := range splitNUL(out) {
+		var added, deleted int
+		f := strings.SplitN(entry, "\t", 3)
+		if len(f) != 3 {
+			return nil, nil, fmt.Errorf("unexpected line from git diff --numstat: %q", entry)
+		}
+		if _, err := fmt.Sscan(f[0]+" "+f[1], &added, &deleted); err != nil {
+			return nil, nil, fmt.Errorf("%q: %w", entry, err)
+		}
+		files = append(files, f[2])
+		lines[f[2]] = added + deleted
+	}
+	return files, lines, nil
 }
 
 // prEvent is one entry of a pull request's history on GitHub.

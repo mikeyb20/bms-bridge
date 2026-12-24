@@ -51,7 +51,7 @@ When a guard can't apply, the fence says so in the open: `waive: proof - reason`
 | Tier | What | Who merges |
 | --- | --- | --- |
 | T0 | Documentation only | Claude, once the checks are green |
-| T1 | One item, up to 3 code files in one package, no sensitive path | Claude, once the checks are green |
+| T1 | One item, up to 3 code files and 200 changed lines in one package, no sensitive path. Tests and docs don't count | Claude, once the checks are green |
 | T2 | A sensitive path, size M, a waiver, or a missing or unreadable fence | After Michael adds `michael-ok` |
 | T3 | Dependencies, toolchain, images | After Michael adds `michael-ok` |
 
